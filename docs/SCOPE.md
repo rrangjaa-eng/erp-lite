@@ -16,7 +16,7 @@
 |---|---|
 | 지출결의 작성·수정·제출·회수 | 프로젝트·견적과의 연결 |
 | 결재: 단계 순서대로 승인·반려, 반려 뒤 고쳐 다시 제출 | 증빙 파일 올리기·일괄 등록·홈택스 |
-| 지급: 경영관리가 지급 처리, 지급 취소(사유 필수) | 법인카드, 일괄 지급, 은행 이체 파일 |
+| 지급: 경영관리 담당이 지급 처리, 지급 취소(사유 필수) | 법인카드, 일괄 지급, 은행 이체 파일 |
 | 세금 4종: 없음 · 부가세 가산 · 원천징수(사업소득 3.3%) · 회사 대납(기타소득 22% 역산, 사람별 5만원 면제) | 지급 일정·공휴일·희망일 바꾸기 |
 | 계산 근거 보기(숫자를 누르면 식) | 알림·인쇄·엑셀 내보내기 |
 | 세율·결재 단계를 설정 표에서 읽기(화면 없이 시드값) | 설정 관리 화면, 커스텀 칸 |
@@ -30,10 +30,10 @@
 | 표 | 칸(요지) |
 |---|---|
 | teams | id, name |
-| users | id, name, team_id, role(`member`·`lead`·`finance`·`admin`) — 팀장은 팀에 1명(unique) [정함, 메모리 one-team-lead-per-team] |
-| settings | key, value(jsonb), valid_from — 세율·절사 단위·면제 기준은 날짜별 값 |
-| expenses | id, author_id, title, payee_name, supply_krw(bigint), tax_rule, recipient_count, evidence_date, **status**, **current_seq**(결재 중 차례), version, round, 미리보기 세금 `preview_*`(오늘 기준), 시각들 |
-| approval_steps | expense_id, round, seq, approver_role, **approver_id(제출 때 박음)** |
+| users | id, name, team_id, role(`member`·`lead`·`finance`·`admin`) — 팀장은 팀에 1명(부분 unique) [정함, 메모리 one-team-lead-per-team]. `finance`는 「전부 보기」만 준다 |
+| settings | key, value(jsonb), valid_from — 키마다 기준일 이하의 가장 늦은 줄이 값. 키: `vat`·`withholding`·`company_borne`·`approval_route`(기본 `["lead","finance"]`)·`allow_self_approval`(기본 false)·`finance_officer_id`(사람 id 또는 null)·`company_name`. 없거나 틀리면 오류 |
+| expenses | id, author_id, title, payee_name, supply_krw(bigint), tax_rule, recipient_count, evidence_date, **status**, **current_seq**(결재 중 차례), version, round, **payer_id**(제출 때 박음, null=작성자가 아닌 관리자), 미리보기 세금 `preview_*`(오늘 기준), 시각들 |
+| approval_steps | expense_id, round, seq, approver_role, **approver_id(제출 때 박음)** — 관리자 대체 단계(`admin`)만 null = 작성자가 아닌 관리자 누구나(CHECK) |
 | approval_events | step_id, kind(`approved`·`rejected`·`cancelled`), actor_id, comment, at — 덧붙이기만, 지우지 않음 |
 | payments | expense_id, 확정 세금(vat·withholding·company_borne·payable, bigint), tax_inputs(jsonb: 세율 만분율·절사 단위·방식·인원·기준일), 근거식, paid_at, paid_by, cancelled_at/by/reason — 취소 안 된 지급은 지출결의당 1건(부분 unique 인덱스, 옛 db/schema/expense-payments.ts:26-47과 같은 꼴) |
 
@@ -45,7 +45,8 @@ draft ─제출→ submitted ─(단계 승인…)→ approved ─지급→ paid
 paid ─지급 취소(사유)→ approved
 ```
 - 회수는 앞 단계가 한 명이라도 승인하면 막는다 [정함, 메모리 withdraw-after-approval-blocked].
-- 결재 단계 기본값: 팀장 → 경영관리. 결재자는 제출 때 사람 id로 박는다. 작성자가 결재자인 단계만 건너뛰되, 작성자가 아닌 사람의 승인이 최소 1회 있어야 하고 지급도 작성자가 아닌 사람이 한다. 그럴 사람이 없을 때만 관리자가 맡고, 관리자도 없으면 제출을 막는다(사용자 카드 12/25 01:52 KST, 규칙·시험은 FOUNDATION 1-4). 혼자 쓰는 회사만 설정 `allow_self_approval`로 허용. 팀장 없는 팀은 제출을 막는다(FOUNDATION 1-4와 같음).
+- 결재 단계 기본값: 팀장 → 경영관리. 「경영관리」 단계와 지급은 설정 `finance_officer_id`에 정한 **한 사람**이 한다(사용자 카드 12/25 03:08 KST 「한 명을 정해 둠」). 결재자는 제출 때 사람 id로 박는다. 작성자가 결재자인 단계만 건너뛰되, 작성자가 아닌 사람의 승인이 최소 1회 있어야 하고 지급도 작성자가 아닌 사람이 한다. 그럴 사람이 없을 때만 관리자가 맡고, 관리자도 없으면 제출을 막는다(사용자 카드 12/25 01:52 KST, 규칙·시험은 FOUNDATION 1-4). 혼자 쓰는 회사만 설정 `allow_self_approval`로 허용. 팀장 없는 팀은 제출을 막는다(FOUNDATION 1-4와 같음).
+- 승인 취소는 그 승인을 한 사람만, 다음 차례가 손대기 전·지급 전에만. 초안 삭제는 한 번도 제출하지 않은 것만(결재 기록은 지우지 않는다).
 - 수정은 draft·rejected에서만, 제출 뒤엔 금액·방식·인원을 못 바꾼다. 회수·반려 뒤 다시 내면 회차(round)+1로 결재 줄을 새로 만든다.
 - 지급액 = 공급가액 기준(원천징수는 빼고, 회사 대납은 회사가 따로 부담) [정함]. 마이너스 지출결의는 만들지 않는다 [정함, 11/11].
 - 동시 처리: 승인·지급은 `UPDATE … WHERE status = 기대값`으로 한 번만 성공하게 한다(두 사람이 동시에 눌러도 이중 지급 없음).
@@ -53,7 +54,7 @@ paid ─지급 취소(사유)→ approved
 ### 화면 4개
 1. 내 지출결의 — 목록 + 옆 패널 작성(빈 목록이면 「작성」 버튼 하나)
 2. 결재함 — 내 차례 목록, 승인·반려
-3. 지급 대상 — 경영관리만, 지급·지급 취소
+3. 지급 대상 — 경영관리 담당(지급자)만, 지급·지급 취소
 4. 지출결의 상세 — 상태 배지, 결재 이력, 세금 금액을 누르면 계산 식
 
 ### 크기 짐작 [추정]

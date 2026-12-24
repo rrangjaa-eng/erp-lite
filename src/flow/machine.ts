@@ -1,0 +1,76 @@
+import type { EVENT_KINDS, ExpenseStatus } from "../../db/schema";
+import { AppError } from "./errors";
+
+export const ACTIONS = [
+  "edit",
+  "delete",
+  "submit",
+  "withdraw",
+  "approve",
+  "reject",
+  "cancel_approval",
+  "pay",
+  "cancel_payment",
+] as const;
+
+export type Action = (typeof ACTIONS)[number];
+
+type Row = {
+  /** null 은 삭제 */
+  next: ExpenseStatus | null;
+  /** 마지막 결재 단계였을 때의 다음 상태 */
+  whenLast?: ExpenseStatus;
+  undo?: Action;
+};
+
+const submit: Row = { next: "submitted", undo: "withdraw" };
+
+/** (지금 상태, 행동) → 다음 상태. 여기 없는 전환은 없다. 만들기는 상태가 없어 표 밖이다. */
+export const TRANSITIONS: Record<ExpenseStatus, Partial<Record<Action, Row>>> = {
+  draft: { edit: { next: "draft" }, delete: { next: null }, submit },
+  submitted: {
+    withdraw: { next: "draft" },
+    approve: { next: "submitted", whenLast: "approved", undo: "cancel_approval" },
+    reject: { next: "rejected" },
+    cancel_approval: { next: "submitted" },
+  },
+  approved: {
+    cancel_approval: { next: "submitted" },
+    pay: { next: "paid", undo: "cancel_payment" },
+  },
+  rejected: { edit: { next: "rejected" }, submit },
+  paid: { cancel_payment: { next: "approved" } },
+};
+
+export function lookup(status: ExpenseStatus, action: Action): Row {
+  const row = TRANSITIONS[status][action];
+  if (!row) throw new AppError("INVALID_STATE");
+  return row;
+}
+
+type Step = { id: number; seq: number; approverId: number | null };
+type Event = { id: number; stepId: number; actorId: number; kind: (typeof EVENT_KINDS)[number] };
+
+/**
+ * 이번 회차의 단계·결정에서 권한 판정에 필요한 사실을 뽑는다. 상태와 차례는 expenses 칸이 정본이고,
+ * steps 는 seq 순, events 는 id 순이어야 한다.
+ */
+export function approvalState<S extends Step>(
+  expense: { status: ExpenseStatus; currentSeq: number | null },
+  steps: readonly S[],
+  events: readonly Event[],
+) {
+  const lastSeq = steps.length;
+  const current = steps.find((s) => s.seq === expense.currentSeq) ?? null;
+  // 되돌릴 수 있는 것은 직전 단계의 승인뿐(그다음 차례가 아직 손대지 않았다).
+  const undoSeq =
+    expense.status === "approved" ? lastSeq : current ? current.seq - 1 : null;
+  const undoStep = steps.find((s) => s.seq === undoSeq);
+  const last = events.filter((e) => e.stepId === undoStep?.id && e.kind === "approved").at(-1);
+  return {
+    current,
+    lastSeq,
+    approvedInRound: events.some((e) => e.kind === "approved"),
+    undo: undoStep && last ? { seq: undoStep.seq, actorId: last.actorId } : null,
+  };
+}
