@@ -1,0 +1,81 @@
+import tseslint from "typescript-eslint";
+
+// 금지 구문. 파일마다 예외를 둘 때 규칙 옵션이 통째로 바뀌므로 묶음으로 나눠 조립한다.
+const casts = [
+  {
+    selector:
+      "TSAsExpression[expression.type='TSAsExpression'][expression.typeAnnotation.type='TSUnknownKeyword']",
+    message: "`as unknown as` 금지",
+  },
+];
+const fallbacks = [
+  {
+    selector: "LogicalExpression[operator='??'][right.raw=/^[01]n?$/]",
+    message: "빈 값을 0·1로 채우지 않는다 (FOUNDATION 1-2)",
+  },
+  {
+    selector: "LogicalExpression[operator='||'][right.raw=/^0n?$/]",
+    message: "빈 값을 0으로 채우지 않는다 (FOUNDATION 1-2)",
+  },
+];
+const clock = [
+  { selector: "NewExpression[callee.name='Date']", message: "시각은 src/time.ts 에서만" },
+  {
+    selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']",
+    message: "시각은 src/time.ts 에서만",
+  },
+];
+const rounding = [
+  {
+    selector: "MemberExpression[object.name='Math'][property.name=/^(round|floor|ceil|trunc)$/]",
+    message: "끝처리는 src/money 에서만",
+  },
+];
+const syntax = (...groups) => ({ "no-restricted-syntax": ["error", ...groups.flat()] });
+
+const dbImports = [
+  { regex: "(^|/)db(/|$)", message: "db 는 src/flow 에서만" },
+  { regex: "^(drizzle-orm|postgres)(/|$)", message: "db 는 src/flow 에서만" },
+];
+const imports = (...patterns) => ({
+  "no-restricted-imports": ["error", { patterns: patterns.flat() }],
+});
+
+export default tseslint.config(
+  { ignores: [".next/**", "node_modules/**", "next-env.d.ts"] },
+  ...tseslint.configs.recommended,
+  {
+    rules: {
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/ban-ts-comment": [
+        "error",
+        { "ts-ignore": true, "ts-nocheck": true, "ts-expect-error": "allow-with-description" },
+      ],
+      "no-empty": ["error", { allowEmptyCatch: false }],
+      "no-restricted-properties": [
+        "error",
+        { property: "waitForTimeout", message: "고정 대기 금지, 웹 우선 단정을 쓴다" },
+      ],
+      ...syntax(casts, fallbacks, clock, rounding),
+    },
+  },
+  { files: ["src/time.ts"], rules: syntax(casts, fallbacks, rounding) },
+  { files: ["src/money/**"], rules: syntax(casts, fallbacks, clock) },
+  { files: ["test/**"], rules: syntax(casts, clock, rounding) },
+  { files: ["test/helpers/clock.ts"], rules: syntax(casts, rounding) },
+  { files: ["app/**"], rules: imports(dbImports) },
+  {
+    files: ["src/money/**"],
+    rules: imports(dbImports, [
+      { regex: "(^|/)flow(/|$)", message: "money 는 flow 를 모른다" },
+      { regex: "(^|/)time(\\.[tj]s)?$", message: "money 는 시계를 모른다" },
+    ]),
+  },
+  {
+    files: ["test/**"],
+    ignores: ["test/helpers/**"],
+    rules: imports([
+      { regex: "\\.(test|spec)(\\.[tj]sx?)?$", message: "공용 코드는 test/helpers 로" },
+    ]),
+  },
+);
