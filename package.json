@@ -17,7 +17,8 @@
     "db:seed": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/seed.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "check": "pnpm lint && pnpm typecheck"
+    "dup": "jscpd",
+    "check": "pnpm lint && pnpm typecheck && pnpm dup"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
@@ -33,6 +34,7 @@
     "@types/react-dom": "^19.3.0",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.17.0",
+    "jscpd": "^5.4.4",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2"

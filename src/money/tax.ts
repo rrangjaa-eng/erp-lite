@@ -38,13 +38,14 @@ function rounded(left: string, num: bigint, den: bigint, { unit, mode }: RateRul
   return { amount, text };
 }
 
+/** 공급가 × 세율. 부가세와 원천징수가 함께 쓴다. */
+function ofSupply(supply: Won, rule: RateRule) {
+  const left = `${wonText(supply)} × ${rateText(rule.rate)}`;
+  return rounded(left, BigInt(supply) * BigInt(rule.rate), BASE, rule);
+}
+
 function vatAdded(supply: Won, rule: Rates["vat"]): TaxResult {
-  const { amount, text } = rounded(
-    `${wonText(supply)} × ${rateText(rule.rate)}`,
-    BigInt(supply) * BigInt(rule.rate),
-    BASE,
-    rule,
-  );
+  const { amount, text } = ofSupply(supply, rule);
   const vat = won(Number(amount));
   const payable = won(supply + vat);
   const formula = `부가세 ${text}; 지급액 ${wonText(supply)} + ${wonText(vat)} = ${wonText(payable)}`;
@@ -52,12 +53,7 @@ function vatAdded(supply: Won, rule: Rates["vat"]): TaxResult {
 }
 
 function withheld(supply: Won, rule: Rates["withholding"]): TaxResult {
-  const { amount, text } = rounded(
-    `${wonText(supply)} × ${rateText(rule.rate)}`,
-    BigInt(supply) * BigInt(rule.rate),
-    BASE,
-    rule,
-  );
+  const { amount, text } = ofSupply(supply, rule);
   const waived = amount < BigInt(rule.minimum);
   const withholding = won(waived ? 0 : Number(amount));
   const payable = won(supply - withholding);
