@@ -97,7 +97,7 @@
 - 계좌 사본 칸은 두지 않는다 [제안]: 지급이 가리키는 회차 제출본에 계좌가 안 바뀌고 남아 있다. 같은 값을 두 곳에 두지 않는다. 바꾸기 어려운 정도: 보통.
 
 ### 3-5. evidence_files · expense_round_files
-- evidence_files: expense_id · file_name · mime(내용 검사로 정한 값) · size_bytes(1~10MB) · sha256 · storage_key(무작위 UUID, unique) · uploaded_by · uploaded_at · **in_next_round**(다음 제출에 넣을지, 작성자가 바꾸는 지금 상태) · **is_account_doc**(통장 사본 같은 계좌 증빙인지, 올리는 사람이 고르고 회차에 고정, 기본 false) [제안: 표현 방식은 빌더 몫, 규칙은 §5-3].
+- evidence_files: expense_id · file_name · mime(내용 검사로 정한 값) · size_bytes(1~10MB) · sha256 · storage_key(무작위 UUID, unique) · uploaded_by · uploaded_at · **in_next_round**(다음 제출에 넣을지, 작성자가 바꾸는 지금 상태) · **is_account_doc**(통장 사본 같은 계좌 증빙인지, 올린 자리가 정함(「통장 사본」 칸으로 올린 파일만 true, 184행), 회차에 고정, 기본 false) [제안: 표현 방식은 빌더 몫, 규칙은 §5-3].
 - expense_round_files: 제출 때 `in_next_round`인 파일을 그 회차로 복사. 트리거로 UPDATE·DELETE 거부.
 
 ### 3-6. DB가 직접 지키는 것 (코드만 믿지 않음, 옛 N3)
