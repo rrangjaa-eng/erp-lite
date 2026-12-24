@@ -1,0 +1,37 @@
+"use server";
+
+import * as flow from "../src/flow/action";
+
+export async function createExpense(raw: unknown) {
+  return flow.createExpenseAction(raw);
+}
+export async function editExpense(raw: unknown) {
+  return flow.editAction(raw);
+}
+export async function deleteExpense(raw: unknown) {
+  return flow.deleteAction(raw);
+}
+export async function submitExpense(raw: unknown) {
+  return flow.submitAction(raw);
+}
+export async function withdrawExpense(raw: unknown) {
+  return flow.withdrawAction(raw);
+}
+export async function approveExpense(raw: unknown) {
+  return flow.approveAction(raw);
+}
+export async function rejectExpense(raw: unknown) {
+  return flow.rejectAction(raw);
+}
+export async function cancelApproval(raw: unknown) {
+  return flow.cancelApprovalAction(raw);
+}
+export async function payExpense(raw: unknown) {
+  return flow.payAction(raw);
+}
+export async function cancelPayment(raw: unknown) {
+  return flow.cancelPaymentAction(raw);
+}
+export async function devLogin(raw: unknown) {
+  return flow.devLoginAction(raw);
+}
