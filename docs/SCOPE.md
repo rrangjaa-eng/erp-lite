@@ -15,10 +15,13 @@
 | 넣는다 | 뺀다(나중) |
 |---|---|
 | 지출결의 작성·수정·제출·회수 | 프로젝트·견적과의 연결 |
-| 결재: 단계 순서대로 승인·반려, 반려 뒤 고쳐 다시 제출 | 증빙 파일 올리기·일괄 등록·홈택스 |
-| 지급: 경영관리 담당이 지급 처리, 지급 취소(사유 필수) | 법인카드, 일괄 지급, 은행 이체 파일 |
+| 결재: 단계 순서대로 승인·반려, 반려 뒤 고쳐 다시 제출 | 증빙 일괄 등록·홈택스 |
+| 지급: 경영관리 담당이 지급일을 정해 지급 처리, 지급 취소(사유 필수) | 법인카드, 은행 이체 파일 |
 | 세금 4종: 없음 · 부가세 가산 · 원천징수(사업소득 3.3%) · 회사 대납(기타소득 22% 역산, 사람별 5만원 면제) | 지급 일정·공휴일·희망일 바꾸기 |
 | 계산 근거 보기(숫자를 누르면 식) | 알림·인쇄·엑셀 내보내기 |
+| 받는 계좌(은행·번호·예금주): 가려서 보여 주고 전체 번호는 권한 있는 사람만, 지급 줄에 복사해 남김 | 계좌 실명 확인 |
+| 여러 건 한꺼번에 지급(되는 것만 처리), 지급 대상 목록과 합계 | |
+| 증빙 파일 올리기·내려받기(PDF·JPEG·PNG·WEBP·HEIC, 건당 10MB·10개) | 증빙 파일의 클라우드 보관(지금은 서버 디스크) |
 | 세율·결재 단계를 설정 표에서 읽기(화면 없이 시드값) | 설정 관리 화면, 커스텀 칸 |
 | 역할 4개로 권한: 작성자·팀장·경영관리·관리자 | 보는 범위 4단계, 본부 구조 |
 | 개발용 로그인(사용자 고르기) | 실제 로그인(better-auth) — 옛 코드를 나중에 옮김(REPORT §3-6) |
@@ -26,16 +29,17 @@
 
 ## 3. 설계
 
-### 표 7개
+### 표 8개
 | 표 | 칸(요지) |
 |---|---|
 | teams | id, name |
 | users | id, name, team_id, role(`member`·`lead`·`finance`·`admin`) — 팀장은 팀에 1명(부분 unique) [정함, 메모리 one-team-lead-per-team]. `finance`는 「전부 보기」만 준다 |
 | settings | key, value(jsonb), valid_from — 키마다 기준일 이하의 가장 늦은 줄이 값. 키: `vat`·`withholding`·`company_borne`·`approval_route`(기본 `["lead","finance"]`)·`allow_self_approval`(기본 false)·`finance_officer_id`(사람 id 또는 null)·`company_name`. 없거나 틀리면 오류 |
-| expenses | id, author_id, title, payee_name, supply_krw(bigint), tax_rule, recipient_count, evidence_date, **status**, **current_seq**(결재 중 차례), version, round, **payer_id**(제출 때 박음, null=작성자가 아닌 관리자), 미리보기 세금 `preview_*`(오늘 기준), 시각들 |
+| expenses | id, author_id, title, payee_name, supply_krw(bigint), tax_rule, recipient_count, evidence_date, **status**, **current_seq**(결재 중 차례), version, round, **payer_id**(제출 때 박음, null=작성자가 아닌 관리자), 받는 계좌 `payee_bank`·`payee_account_no`(숫자 6~20자리)·`payee_account_holder`, `submitted_at`(마지막 제출 시각), 미리보기 세금 `preview_*`(오늘 기준), 시각들 |
 | approval_steps | expense_id, round, seq, approver_role, **approver_id(제출 때 박음)** — 관리자 대체 단계(`admin`)만 null = 작성자가 아닌 관리자 누구나(CHECK) |
 | approval_events | step_id, kind(`approved`·`rejected`·`cancelled`), actor_id, comment, at — 덧붙이기만, 지우지 않음 |
-| payments | expense_id, 확정 세금(vat·withholding·company_borne·payable, bigint), tax_inputs(jsonb: 세율 만분율·절사 단위·방식·인원·기준일), 근거식, paid_at, paid_by, cancelled_at/by/reason — 취소 안 된 지급은 지출결의당 1건(부분 unique 인덱스, 옛 db/schema/expense-payments.ts:26-47과 같은 꼴) |
+| payments | expense_id, 확정 세금(vat·withholding·company_borne·payable, bigint), tax_inputs(jsonb: 세율 만분율·절사 단위·방식·인원·기준일), 근거식, **pay_date(지급일)**, 지급 때 계좌 3칸(`payee_*`, 복사본), paid_at, paid_by, cancelled_at/by/reason — 취소 안 된 지급은 지출결의당 1건(부분 unique 인덱스, 옛 db/schema/expense-payments.ts:26-47과 같은 꼴) |
+| evidence_files | expense_id, file_name, mime, size_bytes(1~10MB), sha256, storage_key(유일), uploaded_by, uploaded_at — 파일 내용은 저장소(`EvidenceStore`)에 |
 
 ### 상태 (expenses.status 한 칸이 정본)
 ```
@@ -48,6 +52,10 @@ paid ─지급 취소(사유)→ approved
 - 결재 단계 기본값: 팀장 → 경영관리. 「경영관리」 단계와 지급은 설정 `finance_officer_id`에 정한 **한 사람**이 한다(사용자 카드 12/25 03:08 KST 「한 명을 정해 둠」). 결재자는 제출 때 사람 id로 박는다. 작성자가 결재자인 단계만 건너뛰되, 작성자가 아닌 사람의 승인이 최소 1회 있어야 하고 지급도 작성자가 아닌 사람이 한다. 그럴 사람이 없을 때만 관리자가 맡고, 관리자도 없으면 제출을 막는다(사용자 카드 12/25 01:52 KST, 규칙·시험은 FOUNDATION 1-4). 혼자 쓰는 회사만 설정 `allow_self_approval`로 허용. 팀장 없는 팀은 제출을 막는다(FOUNDATION 1-4와 같음).
 - 승인 취소는 그 승인을 한 사람만, 다음 차례가 손대기 전·지급 전에만. 초안 삭제는 한 번도 제출하지 않은 것만(결재 기록은 지우지 않는다).
 - 수정은 draft·rejected에서만, 제출 뒤엔 금액·방식·인원을 못 바꾼다. 회수·반려 뒤 다시 내면 회차(round)+1로 결재 줄을 새로 만든다.
+- **지급일**: 지급할 때 사람이 정한다(화면 기본값은 오늘). 마지막 제출일(KST) 이상, 오늘+31일 이하만. 원천징수·회사 대납은 지급일 세율.
+- **여러 건 지급**: 한 건씩 같은 지급 처리를 따로 된 트랜잭션으로 부른다. 되는 것만 처리하고 건마다 결과를 돌려준다(한 번에 200건까지).
+- **계좌**: 작성·수정 때 필수. 목록·상세는 `***`+끝 4자리와 은행명만. 전체 번호는 작성자·그 건의 지급자·관리자만 따로 조회한다.
+- **증빙**: 선택 사항. 작성자만, draft·rejected에서만 올리고 뺀다(상태는 그대로, version은 올라간다). 그 건을 볼 수 있는 사람이 내려받는다. 초안을 지우면 파일도 지운다. 형식은 확장자가 아니라 파일 앞부분 바이트로 판정.
 - 지급액 = 공급가액 기준(원천징수는 빼고, 회사 대납은 회사가 따로 부담) [정함]. 마이너스 지출결의는 만들지 않는다 [정함, 11/11].
 - 동시 처리: 승인·지급은 `UPDATE … WHERE status = 기대값`으로 한 번만 성공하게 한다(두 사람이 동시에 눌러도 이중 지급 없음).
 
@@ -72,12 +80,15 @@ paid ─지급 취소(사유)→ approved
 3. 6절의 옛 세금 시험 사례가 새 코드에서 **모두 같은 값**으로 통과.
 4. 권한: 남의 지출결의 승인·지급, 차례 아닌 사람의 승인이 서버에서 막힘(시험).
 5. CI 초록, 화면 확인 1회 통과(375·768·1280 넘침 0, 주 버튼 1개), axe 위반 0.
-6. 토큰·줄 수를 PR마다 기록하고, 끝에 1절 기준으로 보고.
+6. 계좌 전체 번호는 작성자·지급자·관리자만 보고, 지급 줄에는 지급 때 계좌가 남는다(시험).
+7. 여러 건 지급에서 안 되는 건이 있어도 되는 건은 지급되고, 건마다 결과가 온다(시험).
+8. 증빙: 허용 형식만 올라가고, 제출 중·승인·지급 상태에서는 못 빼며, 저장에 실패하면 파일이 남지 않는다(시험).
+9. 토큰·줄 수를 PR마다 기록하고, 끝에 1절 기준으로 보고.
 
 ## 5. 시험 목록
 - 단위 `src/money`: 6절 사례 표 전부 + 경계값(0, 음수 거부, 1조 이상, 인원 0 거부, 아주 큰 인원) + 끝처리 3방식×단위 2종.
-- 단위 `src/flow`: 상태 전이 표(허용·거부 전부), 단계 건너뛰기, 회수 막기.
-- 통합(DB): 제출~지급 한 바퀴, 동시 승인·동시 지급 중 하나만 성공, 지급 취소 뒤 재지급, 세금 저장값이 날짜별 세율을 따름.
+- 단위 `src/flow`: 상태 전이 표(허용·거부 전부), 단계 건너뛰기, 회수 막기, 계좌 전체 보기 권한표, 계좌 가림, 지급일 범위, 파일 형식 판정.
+- 통합(DB): 제출~지급 한 바퀴, 동시 승인·동시 지급 중 하나만 성공, 지급 취소 뒤 재지급, 세금 저장값이 날짜별 세율을 따름, 지급 줄의 계좌 복사본, 여러 건 지급의 일부 실패, 증빙 올리기·내려받기 권한·11번째·10MB 초과·실패 때 파일 정리·초안 삭제.
 - E2E: 4절 1·2, axe.
 
 ## 6. 옛 저장소에서 가져올 것 (파일:줄, 값까지 옮겨 둠 — 옛 저장소 없이도 작업 가능)
