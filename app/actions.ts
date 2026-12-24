@@ -41,3 +41,9 @@ export async function payManyExpenses(raw: unknown) {
 export async function revealAccount(raw: unknown) {
   return flow.revealAccountAction(raw);
 }
+export async function attachEvidence(form: FormData) {
+  return flow.attachEvidenceAction(form);
+}
+export async function detachEvidence(raw: unknown) {
+  return flow.detachEvidenceAction(raw);
+}

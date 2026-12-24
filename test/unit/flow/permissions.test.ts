@@ -79,7 +79,7 @@ const off = { allowSelf: false };
 const on = { allowSelf: true };
 
 describe("can()", () => {
-  it.each(["edit", "delete", "submit", "withdraw"] as const)("%s 는 작성자만", (action) => {
+  it.each(["edit", "delete", "submit", "withdraw", "attach", "detach"] as const)("%s 는 작성자만", (action) => {
     const f = facts({ round: 0 });
     expect(can(member, action, f, off)).toBeNull();
     for (const other of [lead, officer, admin]) expect(can(other, action, f, off)).toBe("FORBIDDEN");

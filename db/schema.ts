@@ -3,6 +3,7 @@ import {
   bigint,
   check,
   date,
+  index,
   integer,
   jsonb,
   pgEnum,
@@ -13,7 +14,7 @@ import {
   unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { ACCOUNT_NO_PATTERN, MAX_WON } from "../src/limits";
+import { ACCOUNT_NO_PATTERN, EVIDENCE_MAX_BYTES, MAX_WON } from "../src/limits";
 import type { TaxRule } from "../src/money/tax";
 
 // 값 목록의 정본. DB enum 과 TS 타입이 여기서 나온다.
@@ -198,5 +199,32 @@ export const payments = pgTable(
     uniqueIndex("payments_one_active")
       .on(t.expenseId)
       .where(sql`${t.cancelledAt} is null`),
+  ],
+);
+
+/** 증빙 파일의 기록. 내용은 EvidenceStore 에 storage_key 로 있다. */
+export const evidenceFiles = pgTable(
+  "evidence_files",
+  {
+    id: id(),
+    expenseId: integer("expense_id")
+      .notNull()
+      .references(() => expenses.id),
+    fileName: text("file_name").notNull(),
+    mime: text().notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text().notNull(),
+    storageKey: text("storage_key").notNull().unique(),
+    uploadedBy: integer("uploaded_by")
+      .notNull()
+      .references(() => users.id),
+    uploadedAt: at("uploaded_at").notNull(),
+  },
+  (t) => [
+    check(
+      "evidence_files_size_range",
+      sql`${t.sizeBytes} between 1 and ${sql.raw(String(EVIDENCE_MAX_BYTES))}`,
+    ),
+    index("evidence_files_expense").on(t.expenseId),
   ],
 );

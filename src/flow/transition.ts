@@ -1,12 +1,14 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL } from "drizzle-orm";
 import type { z } from "zod";
 import type { Tx } from "../../db/client";
 import {
   approvalEvents,
   approvalSteps,
+  evidenceFiles,
   expenses,
   payments,
 } from "../../db/schema";
+import { EVIDENCE_MAX_FILES } from "../limits";
 import { todayKst, type Clock } from "../time";
 import { taxFor } from "./amounts";
 import { AppError } from "./errors";
@@ -21,6 +23,13 @@ export type TransitionInput = {
   comment?: string;
   reason?: string;
   payDate?: string;
+  /** attach: 저장소에 이미 쓴 파일 */
+  file?: Pick<
+    typeof evidenceFiles.$inferInsert,
+    "fileName" | "mime" | "sizeBytes" | "sha256" | "storageKey"
+  >;
+  /** detach */
+  fileId?: number;
 };
 
 type Expense = typeof expenses.$inferSelect;
@@ -117,6 +126,15 @@ async function prepareSubmit(tx: Tx, e: Expense, today: string, now: Date) {
   };
 }
 
+/** 파일 줄을 지우고 저장 키를 돌려준다. 저장물은 커밋 뒤에 지운다(evidence.ts 의 commit). */
+async function removeFiles(tx: Tx, which: SQL | undefined) {
+  const gone = await tx
+    .delete(evidenceFiles)
+    .where(which)
+    .returning({ key: evidenceFiles.storageKey });
+  return gone.map((f) => f.key);
+}
+
 /**
  * 만들기를 뺀 모든 쓰기의 유일한 길. 상태 표 → can() → 버전 잠금 UPDATE → 딸린 줄 쓰기.
  * 반드시 트랜잭션 안에서 부른다.
@@ -142,7 +160,7 @@ export async function transition(
   let patch: Partial<typeof expenses.$inferInsert> = {};
   // 딸린 줄은 expenses 줄을 잠근 뒤에 쓴다.
   let write: () => PromiseLike<unknown> = async () => {};
-  const extra: { paymentId?: number } = {};
+  const extra: { paymentId?: number; removedKeys?: string[] } = {};
   const event = (seq: number, kind: "approved" | "rejected" | "cancelled", comment?: string) => {
     const stepId = roundSteps.find((s) => s.seq === seq)!.id;
     return () =>
@@ -159,6 +177,9 @@ export async function transition(
       patch = { ...input.data, ...NO_PREVIEW };
       break;
     case "delete":
+      // 파일 줄은 expenses 를 가리키므로 먼저 지운다. 잠금에 실패하면 함께 되돌아간다.
+      extra.removedKeys = await removeFiles(tx, eq(evidenceFiles.expenseId, e.id));
+      break;
     case "withdraw":
       patch = { currentSeq: null };
       break;
@@ -211,6 +232,29 @@ export async function transition(
           .update(payments)
           .set({ cancelledAt: now, cancelledBy: actor.id, cancelReason })
           .where(and(eq(payments.expenseId, e.id), isNull(payments.cancelledAt)));
+      break;
+    }
+    case "attach": {
+      const { file } = input;
+      if (!file) throw new AppError("INVALID_INPUT", "file");
+      write = async () => {
+        // 아래 UPDATE 가 지출결의 줄을 잠근 뒤라, 세는 사이에 다른 올리기가 끼지 못한다.
+        const count = await tx.$count(evidenceFiles, eq(evidenceFiles.expenseId, e.id));
+        if (count >= EVIDENCE_MAX_FILES) throw new AppError("INVALID_INPUT", "file");
+        await tx
+          .insert(evidenceFiles)
+          .values({ ...file, expenseId: e.id, uploadedBy: actor.id, uploadedAt: now });
+      };
+      break;
+    }
+    case "detach": {
+      const { fileId } = input;
+      if (!fileId) throw new AppError("INVALID_INPUT", "fileId");
+      write = async () => {
+        const mine = and(eq(evidenceFiles.id, fileId), eq(evidenceFiles.expenseId, e.id));
+        extra.removedKeys = await removeFiles(tx, mine);
+        if (extra.removedKeys.length === 0) throw new AppError("NOT_FOUND");
+      };
       break;
     }
     default: {

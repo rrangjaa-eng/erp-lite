@@ -33,6 +33,8 @@ export function can(
   switch (action) {
     case "edit":
     case "submit":
+    case "attach":
+    case "detach":
       return only(isAuthor);
     case "view_account":
       // 계좌 번호 전체. 결재만 하는 사람과 finance 역할 열람자는 가린 번호만 본다.

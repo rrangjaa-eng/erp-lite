@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getDb, type Db, type Tx } from "../../db/client";
 import { systemClock, type Clock } from "../time";
 import { result } from "./errors";
+import { attachEvidence, commit, readEvidence } from "./evidence";
 import * as input from "./input";
 import type { Action } from "./machine";
 import { payMany } from "./pay-many";
@@ -40,8 +41,13 @@ function step<S extends z.ZodType<{ expenseId: number; version: number }>>(
   schema: S,
   extra: (data: z.output<S>) => Omit<TransitionInput, "version"> = () => ({}),
 ) {
-  return action(schema, (tx, actor, clock, data) =>
-    transition(tx, data.expenseId, name, actor, clock, { ...extra(data), version: data.version }),
+  return request(schema, (db, actor, clock, data) =>
+    commit(db, (tx) =>
+      transition(tx, data.expenseId, name, actor, clock, {
+        ...extra(data),
+        version: data.version,
+      }),
+    ),
   );
 }
 
@@ -63,6 +69,13 @@ export const cancelPaymentAction = step("cancel_payment", input.cancelPaymentInp
 export const revealAccountAction = action(input.expenseRefInput, (tx, actor, clock, data) =>
   revealAccount(tx, actor, data.expenseId, clock),
 );
+// 파일 검증은 attachEvidence 가 한다.
+export const attachEvidenceAction = request(z.unknown(), attachEvidence);
+export const detachEvidenceAction = step("detach", input.detachInput, ({ fileId }) => ({ fileId }));
+export const downloadEvidenceAction = request(input.fileRefInput, (db, actor, _clock, data) =>
+  readEvidence(db, actor, data.id),
+);
+
 export const devLoginAction = (raw: unknown) =>
   result(async () => {
     await setDevUser(getDb(), input.parseInput(input.devLoginInput, raw).userId);

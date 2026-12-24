@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { approvalSteps, expenses, payments, users } from "../../db/schema";
+import { approvalSteps, evidenceFiles, expenses, payments, users } from "../../db/schema";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb } from "../helpers/db";
 import { draft } from "../helpers/flow";
@@ -104,6 +104,22 @@ describe("DB 가 지키는 것", () => {
 
   it("초안이 아니면 제출 시각이 있어야 한다", async () => {
     await violates(t.db.update(expenses).set({ status: "approved" }), "expenses_submitted_at_kept");
+  });
+
+  it.each([0, 10 * 1024 * 1024 + 1])("증빙 크기 %s 는 거부", async (sizeBytes) => {
+    await violates(
+      t.db.insert(evidenceFiles).values({
+        expenseId: id,
+        fileName: "a.pdf",
+        mime: "application/pdf",
+        sizeBytes,
+        sha256: "x",
+        storageKey: "k",
+        uploadedBy: u.member.id,
+        uploadedAt: clock.now(),
+      }),
+      "evidence_files_size_range",
+    );
   });
 
   it("없는 사람은 가리킬 수 없다(FK)", async () => {

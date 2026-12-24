@@ -15,7 +15,7 @@ export async function openTestDb() {
     /** 모든 표를 비우고 개발·시험 시드를 넣는다. */
     async reset() {
       await conn.db.execute(
-        sql`TRUNCATE teams, users, settings, expenses, approval_steps, approval_events, payments RESTART IDENTITY CASCADE`,
+        sql`TRUNCATE teams, users, settings, expenses, approval_steps, approval_events, payments, evidence_files RESTART IDENTITY CASCADE`,
       );
       return seed(conn.db);
     },

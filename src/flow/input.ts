@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TAX_RULES } from "../../db/schema";
 import {
   ACCOUNT_NO_PATTERN,
+  EVIDENCE_MAX_BYTES,
   LIST_ROW_LIMIT,
   MAX_RECIPIENTS,
   MAX_WON,
@@ -44,6 +45,23 @@ export const payManyInput = z.object({
   payDate: z.iso.date(),
 });
 export const expenseRefInput = z.object({ expenseId: id });
+export const fileRefInput = z.object({ id });
+export const detachInput = refInput.extend({ fileId: id });
+
+/** 화면이 보낸 이름을 그대로 저장하므로, 고쳐 주지 않고 이상한 이름은 거부한다. */
+const fileName = (name: string) =>
+  name.length >= 1 &&
+  name.length <= 200 &&
+  !/[\u0000-\u001f\u007f/\\]/.test(name) &&
+  Buffer.from(name).toString() === name;
+export const attachInput = z.preprocess(
+  (raw) => (raw instanceof FormData ? Object.fromEntries(raw) : raw),
+  refInput.extend({
+    file: z
+      .instanceof(File)
+      .refine((f) => f.size >= 1 && f.size <= EVIDENCE_MAX_BYTES && fileName(f.name)),
+  }),
+);
 export const devLoginInput = z.object({ userId: id });
 
 export function parseInput<S extends z.ZodType>(schema: S, raw: unknown): z.output<S> {

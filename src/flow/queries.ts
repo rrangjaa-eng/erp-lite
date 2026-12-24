@@ -1,6 +1,6 @@
 import { asc, desc, eq, type SQL } from "drizzle-orm";
 import type { Tx } from "../../db/client";
-import { expenses, payments } from "../../db/schema";
+import { evidenceFiles, expenses, payments } from "../../db/schema";
 import { LIST_ROW_LIMIT } from "../limits";
 import { sumWon } from "../money/types";
 import { todayKst, type Clock } from "../time";
@@ -71,7 +71,7 @@ export async function revealAccount(tx: Tx, actor: Actor, expenseId: number, clo
   };
 }
 
-/** 상세: 결재 이력·지급 이력·금액과, 이 사람이 지금 할 수 있는 행동. */
+/** 상세: 결재 이력·지급 이력·증빙·금액과, 이 사람이 지금 할 수 있는 행동. */
 export async function getExpense(tx: Tx, actor: Actor, expenseId: number, clock: Clock) {
   const { expense, steps, events, facts } = await loadExpense(tx, actor, expenseId);
   const paid = await tx
@@ -79,6 +79,13 @@ export async function getExpense(tx: Tx, actor: Actor, expenseId: number, clock:
     .from(payments)
     .where(eq(payments.expenseId, expenseId))
     .orderBy(asc(payments.id));
+  // 저장 키와 해시는 화면에 내보내지 않는다.
+  const { id, fileName, mime, sizeBytes, uploadedBy, uploadedAt } = evidenceFiles;
+  const evidence = await tx
+    .select({ id, fileName, mime, sizeBytes, uploadedBy, uploadedAt })
+    .from(evidenceFiles)
+    .where(eq(evidenceFiles.expenseId, expenseId))
+    .orderBy(asc(evidenceFiles.id));
   const allowSelf = await selfAllowed(tx, clock);
   const allowed = (a: Parameters<typeof can>[1]) => !can(actor, a, facts, { allowSelf });
   const actions = [
@@ -90,6 +97,7 @@ export async function getExpense(tx: Tx, actor: Actor, expenseId: number, clock:
     steps,
     events,
     payments: paid.map(maskAccount),
+    evidence,
     amounts: amountsOf({ ...expense, payments: paid }),
     actions,
   };

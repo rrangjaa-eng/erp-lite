@@ -11,6 +11,8 @@ export const ACTIONS = [
   "cancel_approval",
   "pay",
   "cancel_payment",
+  "attach",
+  "detach",
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -27,7 +29,13 @@ const submit: Row = { next: "submitted", undo: "withdraw" };
 
 /** (지금 상태, 행동) → 다음 상태. 여기 없는 전환은 없다. 만들기는 상태가 없어 표 밖이다. */
 export const TRANSITIONS: Record<ExpenseStatus, Partial<Record<Action, Row>>> = {
-  draft: { edit: { next: "draft" }, delete: { next: null }, submit },
+  draft: {
+    edit: { next: "draft" },
+    delete: { next: null },
+    submit,
+    attach: { next: "draft" },
+    detach: { next: "draft" },
+  },
   submitted: {
     withdraw: { next: "draft" },
     approve: { next: "submitted", whenLast: "approved", undo: "cancel_approval" },
@@ -38,7 +46,12 @@ export const TRANSITIONS: Record<ExpenseStatus, Partial<Record<Action, Row>>> = 
     cancel_approval: { next: "submitted" },
     pay: { next: "paid", undo: "cancel_payment" },
   },
-  rejected: { edit: { next: "rejected" }, submit },
+  rejected: {
+    edit: { next: "rejected" },
+    submit,
+    attach: { next: "rejected" },
+    detach: { next: "rejected" },
+  },
   paid: { cancel_payment: { next: "approved" } },
 };
 
