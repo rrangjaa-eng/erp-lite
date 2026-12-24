@@ -51,7 +51,7 @@
 | users | 사람 | id, name, team_id, **active**(퇴사·정지). 권한은 `user_roles`→`roles`→`role_capabilities`(여러 역할 가능), 직책(팀장)은 teams 쪽 관계 [설정 설계 §3·§4, 사용자 12/25 04:45 「범용으로」] |
 | roles·role_capabilities·user_roles · approval_routes·route_teams·route_tax_kinds·route_categories·route_steps · tax_kinds·tax_kind_versions · expense_categories · admin_change_requests | 회사가 만드는 역할·결재 순서·세금 종류·비목, 자기 권한 증가 요청 | 설정 설계 §3·§5·§9 |
 | **admin_events** | 관리자 쓰기 기록, 덧붙이기만 | 설정 설계 §8 |
-| settings | 회사마다 다른 「지금 값」 한 줄짜리(지금은 `company_name`뿐) | (key, valid_from) PK, value jsonb |
+| settings | 회사마다 다른 「지금 값」 한 줄짜리(지금은 `company_name`·`installed_at`) | (key, valid_from) PK, value jsonb |
 | expenses | 지출결의 한 건의 **지금 고치는 내용**과 상태 | 3-2 |
 | **expense_rounds** | **제출 한 번 = 한 줄, 쓰면 안 바뀜**. 결재·지급의 근거 | 3-3 |
 | approval_steps | 회차별 결재선(승인 단계 + **지급 단계**) | (expense_id, round) FK → expense_rounds, seq, kind(`approve`·`pay`), **원래 출처**(source_kind `team_lead`·`role`·`person`·`backup`·`pay_fallback`, source_team_id·source_role_id·source_user_id — 바뀌지 않음, 자격 확인·결재란 표시용), **지금 담당자 actor_id(사람 id, null 없음, reassign으로만 바뀜)** [설정 설계 §5-4, Codex B9] |
@@ -101,7 +101,7 @@
 - expense_round_files: 제출 때 `in_next_round`인 파일을 그 회차로 복사. 트리거로 UPDATE·DELETE 거부.
 
 ### 3-6. DB가 직접 지키는 것 (코드만 믿지 않음, 옛 N3)
-상태 enum · 금액 범위(건별) · 결재 순서 기본 1개·우선순위 겹침 없음(설정 설계 §5-1) · 상태와 칸의 짝(`current_seq`는 submitted·approved에서만, round>0 ⇔ doc_no 있음) · 취소 세 칸 함께 · 취소 안 된 지급 1건 · 팀장 1명(`teams.lead_user_id` 칸 하나라 저절로) · 모든 FK · **approval_events·expense_rounds·expense_round_files·admin_events는 UPDATE·DELETE 거부 트리거** · **자기 결재 불변식 트리거**(작성자 아닌 승인 단계 ≥1·모든 승인 단계와 승인 기록 actor ≠ 작성자·승인 기록 actor = 단계 actor·paid_by = 지급 단계 actor이고 지금 `pay` 보유·paid_by ≠ 작성자·그 회차 작성자 아닌 승인 기록 ≥1, 설정 설계 §7) · `tax_kinds.method` UPDATE 거부(설정 설계 §9) · payments는 취소 칸 말고는 UPDATE 거부 · **approval_steps는 직접 UPDATE를 모두 거부하고, actor_id는 `reassign` 이벤트를 INSERT할 때 그 INSERT 트리거만 바꾼다**(옛 이벤트를 다시 써서 기록 없이 바꾸는 길이 없음, Codex r2 N1, §4-5).
+상태 enum · 금액 범위(건별) · 결재 순서 기본 최대 1개(부분 unique)·우선순위 겹침 없음, 최소 1개는 저장 때 `validateRoutes`(설정 설계 §5-1) · 상태와 칸의 짝(`current_seq`는 submitted·approved에서만, round>0 ⇔ doc_no 있음) · 취소 세 칸 함께 · 취소 안 된 지급 1건 · 팀장 1명(`teams.lead_user_id` 칸 하나라 저절로) · 모든 FK · **approval_events·expense_rounds·expense_round_files·admin_events는 UPDATE·DELETE 거부 트리거** · **자기 결재 불변식 트리거**(작성자 아닌 승인 단계 ≥1·모든 승인 단계와 승인 기록 actor ≠ 작성자·승인 기록 actor = 단계 actor·paid_by = 지급 단계 actor이고 지금 `pay` 보유·paid_by ≠ 작성자·그 회차 작성자 아닌 승인 기록 ≥1, 설정 설계 §7) · `tax_kinds.method` UPDATE 거부(설정 설계 §9) · payments는 취소 칸 말고는 UPDATE 거부 · **approval_steps는 직접 UPDATE를 모두 거부하고, actor_id는 `reassign` 이벤트를 INSERT할 때 그 INSERT 트리거만 바꾼다**(옛 이벤트를 다시 써서 기록 없이 바꾸는 길이 없음, Codex r2 N1, §4-5).
 
 버린 것: 「지운 행 숨기기(휴지통)」 — 지울 수 있는 것은 한 번도 안 낸 초안과 한 번도 안 올라간 파일뿐이라 필요 없다. 「미리보기는 submitted·approved에서만」 CHECK — 미리보기가 제출본으로 옮겨 필요 없다.
 
@@ -177,7 +177,7 @@
 코드는 능력만 묻는다(`can(actor, 능력)`), 역할 이름·id를 비교하지 않는다(설정 설계 §3-1, 린트).
 
 ### 4-4. 보는 범위 (목록·상세·증빙·404가 같은 함수 하나)
-- **작성자·`expense.manage`**: 그 건 전부(지금 고치는 내용 + 모든 회차 제출본·파일). 단 계좌 전체 번호는 §4-3 view_account만(manage는 가린 번호).
+- **작성자**: 그 건 전부(지금 고치는 내용 + 모든 회차 제출본·파일). **`expense.manage`**: 지금 고치는 내용과 모든 회차 제출본, 파일은 **제출된 회차 파일만**(아직 안 낸 파일은 작성자만). 계좌 전체 번호와 계좌 증빙은 둘 다 §4-3 view_account만.
 - **결재선에 박혔던 사람(승인·지급, 지난 회차 포함)**: **자기가 참여한 회차의 제출본과 그 회차 파일만**. 지금 고치는 내용(아직 안 낸 수정·새 파일)은 못 본다.
 - **`expense.view_all`**: 모든 건의 제출본과 회차 파일(전사 열람 능력, 설정 설계 §3-1). 지금 고치는 내용은 못 본다.
 - 그래서 한 번도 안 낸 초안은 작성자·`expense.manage`만 본다.
