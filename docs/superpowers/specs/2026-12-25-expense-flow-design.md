@@ -97,11 +97,11 @@
 - 계좌 사본 칸은 두지 않는다 [제안]: 지급이 가리키는 회차 제출본에 계좌가 안 바뀌고 남아 있다. 같은 값을 두 곳에 두지 않는다. 바꾸기 어려운 정도: 보통.
 
 ### 3-5. evidence_files · expense_round_files
-- evidence_files: expense_id · file_name · mime(내용 검사로 정한 값) · size_bytes(1~10MB) · sha256 · storage_key(무작위 UUID, unique) · uploaded_by · uploaded_at · **in_next_round**(다음 제출에 넣을지, 작성자가 바꾸는 지금 상태) [제안: 표현 방식은 빌더 몫, 규칙은 §5-3].
+- evidence_files: expense_id · file_name · mime(내용 검사로 정한 값) · size_bytes(1~10MB) · sha256 · storage_key(무작위 UUID, unique) · uploaded_by · uploaded_at · **in_next_round**(다음 제출에 넣을지, 작성자가 바꾸는 지금 상태) · **is_account_doc**(통장 사본 같은 계좌 증빙인지, 올리는 사람이 고르고 회차에 고정, 기본 false) [제안: 표현 방식은 빌더 몫, 규칙은 §5-3].
 - expense_round_files: 제출 때 `in_next_round`인 파일을 그 회차로 복사. 트리거로 UPDATE·DELETE 거부.
 
 ### 3-6. DB가 직접 지키는 것 (코드만 믿지 않음, 옛 N3)
-상태 enum · 금액 범위(건별) · 결재 순서 기본 1개·우선순위 겹침 없음(설정 설계 §5-1) · 상태와 칸의 짝(`current_seq`는 submitted·approved에서만, round>0 ⇔ doc_no 있음) · 취소 세 칸 함께 · 취소 안 된 지급 1건 · 팀장 1명(`teams.lead_user_id` 칸 하나라 저절로) · 모든 FK · **approval_events·expense_rounds·expense_round_files·admin_events는 UPDATE·DELETE 거부 트리거** · **자기 결재 불변식 트리거**(작성자 아닌 승인 단계 ≥1·모든 승인 단계와 승인 기록 actor ≠ 작성자·승인 기록 actor = 단계 actor·paid_by = 지급 단계 actor이고 지금 `pay` 보유·paid_by = 작성자면 `self_pay_allowed` 참·그 회차 작성자 아닌 승인 기록 ≥1, 설정 설계 §7) · `tax_kinds.method` UPDATE 거부(설정 설계 §9) · payments는 취소 칸 말고는 UPDATE 거부 · **approval_steps는 직접 UPDATE를 모두 거부하고, actor_id는 `reassign` 이벤트를 INSERT할 때 그 INSERT 트리거만 바꾼다**(옛 이벤트를 다시 써서 기록 없이 바꾸는 길이 없음, Codex r2 N1, §4-5).
+상태 enum · 금액 범위(건별) · 결재 순서 기본 1개·우선순위 겹침 없음(설정 설계 §5-1) · 상태와 칸의 짝(`current_seq`는 submitted·approved에서만, round>0 ⇔ doc_no 있음) · 취소 세 칸 함께 · 취소 안 된 지급 1건 · 팀장 1명(`teams.lead_user_id` 칸 하나라 저절로) · 모든 FK · **approval_events·expense_rounds·expense_round_files·admin_events는 UPDATE·DELETE 거부 트리거** · **자기 결재 불변식 트리거**(작성자 아닌 승인 단계 ≥1·모든 승인 단계와 승인 기록 actor ≠ 작성자·승인 기록 actor = 단계 actor·paid_by = 지급 단계 actor이고 지금 `pay` 보유·paid_by ≠ 작성자·그 회차 작성자 아닌 승인 기록 ≥1, 설정 설계 §7) · `tax_kinds.method` UPDATE 거부(설정 설계 §9) · payments는 취소 칸 말고는 UPDATE 거부 · **approval_steps는 직접 UPDATE를 모두 거부하고, actor_id는 `reassign` 이벤트를 INSERT할 때 그 INSERT 트리거만 바꾼다**(옛 이벤트를 다시 써서 기록 없이 바꾸는 길이 없음, Codex r2 N1, §4-5).
 
 버린 것: 「지운 행 숨기기(휴지통)」 — 지울 수 있는 것은 한 번도 안 낸 초안과 한 번도 안 올라간 파일뿐이라 필요 없다. 「미리보기는 submitted·approved에서만」 CHECK — 미리보기가 제출본으로 옮겨 필요 없다.
 
@@ -144,7 +144,7 @@
 
 - 앞 판의 `finance_officer_id`(카드 03:08 「경영관리 담당 한 사람」)·`approval_route`·`approval_threshold`는 없앤다: 한 사람을 정하고 싶은 회사는 「지정한 사람」 단계로, 큰 금액은 조건 있는 결재 순서로 같은 것을 적는다(사용자 04:45 「범용으로」가 덮음, 설정 설계 §0·§10).
 - **자기 승인은 언제나 금지**: 승인 단계에 작성자가 박히는 일이 없고, 모든 회차는 작성자 아닌 승인 1회 이상을 거친다(카드 01:52, 설정 설계 §7, Codex B1). 그래서 **혼자 쓰는 회사는 지출결의를 끝까지 처리할 수 없다**(규칙의 결과).
-- **지급 예외**: 작성자(`pay` 보유)가 자기 건을 지급할 수 있는 것은 지급하는 그때 「작성자 말고 **활성 사용자가 아예 0명**」일 때만(설정 설계 §7, Codex r2 B1). 다른 활성 사용자가 있는데 `pay` 보유자가 없으면 막힘으로 보이고 관리자가 누군가에게 `pay`를 준다. 제출 때는 승인할 다른 활성 사람이 있어야 하므로 이 예외가 늘 거짓이라 지급 단계에 작성자를 박지 않는다 — 자기 지급은 승인 뒤 다른 사람이 모두 빠졌을 때 reassign으로만 생긴다. 지급·지급자 계좌 보기·reassign 때마다 `self_pay_allowed` 하나로 다시 확인한다. 버린 것: 「제출 때 판정해 회차에 박음」 — 다른 직원을 잠시 비활성으로 바꾸고 내면 혼자 승인·지급할 수 있었다. 「다른 `pay` 보유자 0명」 — 직원이 있어도 `pay`를 혼자 가지면 자기 건을 스스로 지급했다. 되돌리기: 쉬움.
+- **지급은 언제나 작성자 아닌 사람**(예외 없음, 설정 설계 §7, Codex r5). 지급할 사람이 없으면 막힌 곳에 뜨고 관리자가 다른 사람에게 `pay`를 준 뒤 reassign한다. 지급·지급자 계좌 보기·reassign 때마다 「actor ≠ 작성자 · 활성 · `pay`」를 다시 확인하고, DB 트리거가 paid_by ≠ 작성자를 확인한다. 버린 것: 「다른 활성 사용자 0명이면 자기 지급」 — 사람들을 잠시 비활성으로 돌려 예외를 만들 수 있었다. 되돌리기: 쉬움.
 - 같은 사람이 팀장이자 경영관리면 두 승인 단계를 모두 맡는다(사람 기준으로 합치지 않음) [제안: 두 번 누르게 되지만 결재란 모양이 회사 규칙 그대로 남음. 합치기를 원하면 쉬움].
 - 박힌 사람은 뒤에 팀장·역할·결재 순서가 바뀌어도 그 회차에 남지만, **행동하는 그때 자격을 다시 확인**한다(§4-3). 퇴사하거나 자격을 잃으면 막힌 곳에 나오고 `expense.manage` 보유자가 reassign한다(§4-5).
 
@@ -181,11 +181,11 @@
 - **결재선에 박혔던 사람(승인·지급, 지난 회차 포함)**: **자기가 참여한 회차의 제출본과 그 회차 파일만**. 지금 고치는 내용(아직 안 낸 수정·새 파일)은 못 본다.
 - **`expense.view_all`**: 모든 건의 제출본과 회차 파일(전사 열람 능력, 설정 설계 §3-1). 지금 고치는 내용은 못 본다.
 - 그래서 한 번도 안 낸 초안은 작성자·`expense.manage`만 본다.
-- 보이지 않음 → NOT_FOUND, 보이지만 행동 권한 없음 → FORBIDDEN. 증빙 내려받기는 「그 파일이 들어간 회차를 볼 수 있나(작성자·관리자는 모든 파일)」로 판정.
+- 보이지 않음 → NOT_FOUND, 보이지만 행동 권한 없음 → FORBIDDEN. 증빙 내려받기는 「그 파일이 들어간 회차를 볼 수 있나(작성자는 모든 파일, `expense.manage`는 제출된 회차 파일만)」로 판정하고, **`is_account_doc` 파일은 거기에 더해 그 회차에 대한 `can(view_account)`가 참일 때만**(계좌 칸 가리기와 같은 판정 하나, Codex r5). 화면은 계좌 증빙을 「계좌 증빙(가림)」으로만 보여 준다. 남는 위험: 올리는 사람이 표시를 안 하면 일반 증빙으로 보인다 → 업로드 때 「통장 사본인가요?」 한 번 묻고, 계좌 칸이 있는 건은 기본값을 켜 둔다 [제안].
 - 버린 것: 「어느 회차든 참여했으면 문서 전체」 — 반려 뒤 새 통장 사본으로 지난 담당자가 전체 계좌를 얻는다(B3). 바꾸기 어려운 정도: 쉬움.
 
 ### 4-5. 담당 바꾸기 `reassign` (B8)
-- `expense.manage` 보유자가 지금 차례인 단계(승인 또는 지급)의 actor를 다른 사람으로 바꾼다. 받는 사람: **`stepQualified`가 참인 사람**(설정 설계 §5-5) — 승인 단계는 활성·작성자 아님 + 원래 출처 자격(그 역할 보유자·제출 당시 팀의 지금 팀장·지정된 사람) 또는 `expense.backup_approve`, 지급 단계는 활성·`pay` 보유·작성자 아님(작성자는 `self_pay_allowed`가 그때 참일 때만). DB 트리거도 같은 조각으로 확인 [제안, 쉬움].
+- `expense.manage` 보유자가 지금 차례인 단계(승인 또는 지급)의 actor를 다른 사람으로 바꾼다. 받는 사람: **`stepQualified`가 참인 사람**(설정 설계 §5-5) — 승인 단계는 활성·작성자 아님 + 원래 출처 자격(그 역할 보유자·제출 당시 팀의 지금 팀장·지정된 사람) 또는 `expense.backup_approve`, 지급 단계는 활성·`pay` 보유·작성자 아님(예외 없음). DB 트리거도 같은 조각으로 확인 [제안, 쉬움].
 - `approval_events`에 kind `reassign`, from_actor_id·to_actor_id 한 줄을 INSERT하면 그 INSERT 트리거가 단계의 actor_id를 바꾼다(from이 지금 담당자와 다르면 거부). **actor_id를 바꿀 수 있는 길은 이것뿐**(§3-6). 넘겨받을 수 있는 사람이 아무도 없으면 관리자가 사유를 적고 reject 또는 send_back으로 작성자에게 돌린다(§4-1).
 - FOUNDATION §1-3 「결재선은 제출 때 정해지고 안 바뀜」과의 관계: 단계(순서·종류·역할)는 그대로이고 담당자만 바뀌며, 바뀐 전후가 기록에 남는다. FOUNDATION으로 옮길 때 이 문장을 함께 고친다.
 - 버린 것: 사용자를 비활성으로 바꿀 때 미결 건을 먼저 넘기도록 강제 — 휴가·병가처럼 비활성이 아닌 막힘은 못 푼다. 범위 밖으로 미루기 — 퇴사 한 번에 지급이 멈추고 아무도 못 푼다(실패 5). 바꾸기 어려운 정도: 쉬움.
