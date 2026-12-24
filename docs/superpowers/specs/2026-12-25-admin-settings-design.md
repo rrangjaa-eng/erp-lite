@@ -130,7 +130,7 @@
 | `role` R | 활성 · R 보유 |
 | `person` P | 활성(사람 = P, reassign 뒤에는 아래 「넘겨받음」) |
 | `backup` | 활성 · `expense.backup_approve` 보유 |
-| 지급(모든 출처) | 활성 · `pay` 보유 · 작성자면 §7 지급 예외가 지금도 참 |
+| 지급(모든 출처) | 활성 · `pay` 보유 · 작성자 아님(예외 없음, §7) |
 | 넘겨받음(reassign 뒤) | 승인: 원래 출처 자격 또는 `backup_approve` · 지급: 위 지급 줄 |
 - 거짓이면 `STEP_NOT_QUALIFIED`, 그 단계는 막힌 곳 ⓑ에 「○○님이 자격을 잃어 넘겨야 해요」로 나온다. reassign 받는 사람 검사도 같은 조각(지출 설계 §4-5).
 - 여러 건 지급은 건마다 자기 트랜잭션 안에서 사용자·자격을 다시 읽는다(요청 시작 때 읽은 값을 쓰지 않음).
@@ -285,7 +285,7 @@
 ## 13. 지출 설계에 고친 것 (같은 커밋)
 1. §3-1 표: 설정 쪽 표 목록에 `expense_categories`·`route_categories`·`admin_change_requests` 추가. `approval_steps`에 원래 출처(source_kind·source_team/role/user_id)와 지금 담당자 actor_id 분리. `expense_rounds`에서 `allow_self_approval` 빼고 작성자 팀·비목·`route_snapshot` 추가. `expenses.category_id`.
 2. §4-1·§4-3: create·submit은 지금 `expense.create`(submit은 작성자도). 승인·지급은 `stepQualified`(§5-5). view_account는 이 문서 §3-5 한 곳(manage 제외). cancel_payment의 「회차 allow_self」 → 「그 지급을 한 사람(지금 `pay`)」.
-3. §4-2: 자기 승인 언제나 금지, 지급 예외는 지급 때 다시 확인(§7). §4-5 reassign 받는 사람 = `stepQualified`.
+3. §4-2: 자기 승인 언제나 금지, 지급도 언제나 작성자 아닌 사람, 지급 때 다시 확인(§7). §4-5 reassign 받는 사람 = `stepQualified`.
 4. §5-2: 예상값 = 확정 4칸 + 지급일 + 회차 + 세금 버전. 지급 확정일 ≤ 오늘(KST). §3-4 기준일 문구. §7-3 손익 비용 정의, §7-7 다른 문서의 회차 FK·능력 이름공간.
 5. (Codex r2) §4-2 지급 예외 = 다른 활성 사용자 0명, 제출 때 작성자를 지급 단계에 박지 않음. §4-3 권한표 create·submit·작성자 행동 분리. §5-2·§4-1 지급 확정 때 세율 기준일 모두 ≤ 오늘. §3-2·§3-3·§4-1·§4-3·§7-3 부가세 공제 구분(공제·불공제·미확정).
 
