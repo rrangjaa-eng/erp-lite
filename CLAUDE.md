@@ -3,7 +3,7 @@
 ## 1. 프로젝트
 - 개인 소유의 작은 ERP. 지출결의 → 결재 → 지급부터 만든다. 회사 고유 규칙은 코드가 아니라 설정값(settings 표)으로 둔다.
 - 스택: Next.js(App Router, Server Actions) + TypeScript strict · Drizzle ORM · PostgreSQL · Vitest · Playwright. 패키지 매니저는 pnpm만.
-- 명령: `pnpm dev` · `pnpm test`(단위) · `pnpm test:db`(통합, 로컬 DB 필요) · `pnpm e2e`(화면 PR에서 추가) · `pnpm check`(lint+typecheck) · `pnpm db:generate`·`pnpm db:migrate`·`pnpm db:seed`(`DATABASE_URL` 필요)
+- 명령: `pnpm dev` · `pnpm test`(단위) · `pnpm test:db`(통합, 로컬 DB 필요) · `pnpm e2e`(화면 PR에서 추가) · `pnpm check`(lint+typecheck+dup) · `pnpm dup`(복사 코드 검사) · `pnpm db:generate`·`pnpm db:migrate`·`pnpm db:seed`(`DATABASE_URL` 필요)
 - 구조(3층): `src/money/`(순수 계산, DB·시계 import 금지) · `src/flow/`(상태 전이·권한·DB 쓰기) · `app/`(화면). 이 셋 밖에 새 층을 만들지 않는다.
 - 설계 정본: `docs/SCOPE.md`. 정한 결정: `docs/DECISIONS.md`(한 줄씩).
 
@@ -39,7 +39,11 @@
 - 그 밖의 PR은 CI 초록 + 위 표의 검토 기록(PR 본문 한 줄)이 있으면 세션이 머지해도 된다.
 
 ## 6. 화면
-[미정] 디자인은 별도 스레드에서 정하는 중. 정해지면 이 절을 고친다. 그 전에는 화면·색·글꼴·공용 UI 부품을 만들지 않는다.
+- 기준: `docs/design/tokens.css`와 `docs/design/SYSTEM.md`(둘 다 이 저장소 것, 옛 저장소 것 아님). 새 색·서체·radius를 만들지 않는다. 바꿀 땐 tokens.css 먼저 + DECISIONS.md 한 줄.
+- 색: 노랑은 지금 메뉴·주 버튼 하나·고른 줄에만, 바탕은 연한 살구, 도장·반려는 빨강. 하늘색은 쓰지 않는다. 글꼴: [미정](디자인 스레드에서 고르는 중).
+- 모든 요소는 포근하고 사랑스럽게, 단 화면 전체가 어우러지는지로 판단한다: 한 화면에 눈에 띄는 것 1~2개, 장식으로 표 줄 수를 줄이지 않음, 금액·세금·오류·반려는 정확함 먼저, 말투는 해요체.
+- 안내 문구 최소, 기본값은 시스템이 채움, 주 버튼 하나, 확인 창 대신 되돌리기, 숫자를 누르면 계산 근거가 보인다.
+- 디자인이 확정돼 알려지기 전에는 화면·색·글꼴·공용 UI 부품을 만들지 않는다.
 
 ## 7. 비용 기록
 - PR마다 `docs/PROGRESS.md`에 한 줄: 날짜(KST) · PR · 실서비스 줄 수 · 시험 줄 수 · 하위 에이전트 토큰 합(잴 수 있는 만큼, 못 잰 것은 「못 잼」).
