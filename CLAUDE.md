@@ -3,7 +3,7 @@
 ## 1. 프로젝트
 - 개인 소유의 작은 ERP. 지출결의 → 결재 → 지급부터 만든다. 회사 고유 규칙은 코드가 아니라 설정값(settings 표)으로 둔다.
 - 스택: Next.js(App Router, Server Actions) + TypeScript strict · Drizzle ORM · PostgreSQL · Vitest · Playwright. 패키지 매니저는 pnpm만.
-- 명령: `pnpm dev` · `pnpm test`(단위) · `pnpm test:db`(통합, 로컬 DB 필요) · `pnpm e2e`(화면 PR에서 추가) · `pnpm check`(lint+typecheck)
+- 명령: `pnpm dev` · `pnpm test`(단위) · `pnpm test:db`(통합, 로컬 DB 필요) · `pnpm e2e`(화면 PR에서 추가) · `pnpm check`(lint+typecheck) · `pnpm db:generate`·`pnpm db:migrate`·`pnpm db:seed`(`DATABASE_URL` 필요)
 - 구조(3층): `src/money/`(순수 계산, DB·시계 import 금지) · `src/flow/`(상태 전이·권한·DB 쓰기) · `app/`(화면). 이 셋 밖에 새 층을 만들지 않는다.
 - 설계 정본: `docs/SCOPE.md`. 정한 결정: `docs/DECISIONS.md`(한 줄씩).
 
