@@ -31,6 +31,13 @@ describe("lint 규칙이 실제로 걸린다", () => {
     ['import "../flow/machine";', "src/money/x.ts", imports],
     ['import "../time";', "src/money/x.ts", imports],
     ['import "./other.test";', "test/unit/x.test.ts", imports],
+    ['import "drizzle-orm";', "src/x.ts", imports],
+    ['import "../db/client";', "src/time.ts", imports],
+    ['export const a = (s: string) => s === "paid";', "src/flow/transition.ts", syntax],
+    ['export const a = (s: string) => s !== "draft";', "app/x.ts", syntax],
+    ['export const a = (s: string) => { switch (s) { case "approved": return 1; } };', "src/flow/permissions.ts", syntax],
+    ["export const a = (u: U) => u.role === 'admin';", "src/flow/transition.ts", syntax],
+    ["export const a = (u: U) => u.role !== 'admin';", "src/flow/machine.ts", syntax],
   ])("막는다: %s (%s)", async (code, filePath, rule) => {
     expect(await errors(code, filePath)).toContain(rule);
   });
@@ -41,6 +48,10 @@ describe("lint 규칙이 실제로 걸린다", () => {
     ["export const a = new Date(0);", "test/helpers/clock.ts"],
     ["export const a = (x?: number) => x ?? 0;", "test/unit/x.test.ts"],
     ['import "../helpers/clock";', "test/unit/x.test.ts"],
+    ['export const a = (s: string) => s === "paid";', "src/flow/machine.ts"],
+    ["export const a = (u: U) => u.role === 'admin';", "src/flow/permissions.ts"],
+    ['import "drizzle-orm";', "src/flow/x.ts"],
+    ['import "postgres";', "db/client.ts"],
   ])("통과: %s (%s)", async (code, filePath) => {
     expect(await errors(code, filePath)).toEqual([]);
   });

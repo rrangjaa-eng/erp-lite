@@ -31,6 +31,19 @@ const rounding = [
     message: "끝처리는 src/money 에서만",
   },
 ];
+// 상태·역할 비교는 각자 한 파일에서만. 화면이나 다른 흐름 코드는 그 결과만 쓴다.
+const STATUS = "/^(draft|submitted|approved|rejected|paid)$/";
+const statuses = [
+  `BinaryExpression[operator=/^[!=]==?$/] > Literal[value=${STATUS}]`,
+  `SwitchCase > Literal.test[value=${STATUS}]`,
+].map((selector) => ({ selector, message: "상태 비교는 src/flow/machine.ts 에서만" }));
+const roles = [
+  {
+    selector: "BinaryExpression[operator=/^[!=]==?$/] > MemberExpression[property.name='role']",
+    message: "역할 비교는 src/flow/permissions.ts 에서만",
+  },
+];
+const owned = [...statuses, ...roles];
 const syntax = (...groups) => ({ "no-restricted-syntax": ["error", ...groups.flat()] });
 
 const dbImports = [
@@ -56,14 +69,16 @@ export default tseslint.config(
         "error",
         { property: "waitForTimeout", message: "고정 대기 금지, 웹 우선 단정을 쓴다" },
       ],
-      ...syntax(casts, fallbacks, clock, rounding),
+      ...syntax(casts, fallbacks, clock, rounding, owned),
     },
   },
-  { files: ["src/time.ts"], rules: syntax(casts, fallbacks, rounding) },
-  { files: ["src/money/**"], rules: syntax(casts, fallbacks, clock) },
+  { files: ["src/time.ts"], rules: syntax(casts, fallbacks, rounding, owned) },
+  { files: ["src/money/**"], rules: syntax(casts, fallbacks, clock, owned) },
+  { files: ["src/flow/machine.ts"], rules: syntax(casts, fallbacks, clock, rounding, roles) },
+  { files: ["src/flow/permissions.ts"], rules: syntax(casts, fallbacks, clock, rounding, statuses) },
   { files: ["test/**"], rules: syntax(casts, clock, rounding) },
   { files: ["test/helpers/clock.ts"], rules: syntax(casts, rounding) },
-  { files: ["app/**"], rules: imports(dbImports) },
+  { ignores: ["db/**", "src/flow/**", "test/**"], rules: imports(dbImports) },
   {
     files: ["src/money/**"],
     rules: imports(dbImports, [
