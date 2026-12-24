@@ -84,7 +84,7 @@
 
 ### 3-3. expense_rounds 칸 (제출 때 한 번 씀, 덧붙이기만)
 
-(expense_id, round) PK · submitted_at · **결재 대상 입력 전부**: supply_krw, tax_rule, recipient_count, payee_name, payee_bank, payee_account_no, payee_account_holder, evidence_date · **tax_inputs jsonb**(공급가 포함, 그날 적용된 규칙 값 — 세율 만분율·끝처리 단위·방식·면제 기준·최소 징수액·대납 방식·인원·증빙일·기준일) · preview_vat·withholding·company_borne·payable·formula · **allow_self_approval(제출 때 값을 박음)**.
+(expense_id, round) PK · submitted_at · **결재 대상 입력 전부**: title, supply_krw, tax_rule, recipient_count, payee_name, payee_bank, payee_account_no, payee_account_holder, evidence_date · **tax_inputs jsonb**(공급가 포함, 그날 적용된 규칙 값 — 세율 만분율·끝처리 단위·방식·면제 기준·최소 징수액·대납 방식·인원·증빙일·기준일) · preview_vat·withholding·company_borne·payable·formula · **allow_self_approval(제출 때 값을 박음)**.
 - DB 트리거가 UPDATE·DELETE를 거부한다(approval_events와 같은 방식).
 - 시험: 어느 회차든 tax_inputs만으로 computeTax를 다시 돌리면 저장된 미리보기 4칸·식과 같다.
 
@@ -97,7 +97,7 @@
 - expense_round_files: 제출 때 `in_next_round`인 파일을 그 회차로 복사. 트리거로 UPDATE·DELETE 거부.
 
 ### 3-6. DB가 직접 지키는 것 (코드만 믿지 않음, 옛 N3)
-상태 enum · 금액 범위(건별) · 상태와 칸의 짝(`current_seq`는 submitted·approved에서만, round>0 ⇔ doc_no 있음) · 취소 세 칸 함께 · 취소 안 된 지급 1건 · 팀장 1명 · 모든 FK · **approval_events·expense_rounds·expense_round_files는 UPDATE·DELETE 거부 트리거** · payments는 취소 칸 말고는 UPDATE 거부 · **approval_steps는 actor_id 말고는 UPDATE 거부, actor_id 변경은 같은 단계·같은 전후 사람의 `reassign` 이벤트가 먼저 있을 때만**(트리거가 확인, §4-5).
+상태 enum · 금액 범위(건별) · 상태와 칸의 짝(`current_seq`는 submitted·approved에서만, round>0 ⇔ doc_no 있음) · 취소 세 칸 함께 · 취소 안 된 지급 1건 · 팀장 1명 · 모든 FK · **approval_events·expense_rounds·expense_round_files는 UPDATE·DELETE 거부 트리거** · payments는 취소 칸 말고는 UPDATE 거부 · **approval_steps는 직접 UPDATE를 모두 거부하고, actor_id는 `reassign` 이벤트를 INSERT할 때 그 INSERT 트리거만 바꾼다**(옛 이벤트를 다시 써서 기록 없이 바꾸는 길이 없음, Codex r2 N1, §4-5).
 
 버린 것: 「지운 행 숨기기(휴지통)」 — 지울 수 있는 것은 한 번도 안 낸 초안과 한 번도 안 올라간 파일뿐이라 필요 없다. 「미리보기는 submitted·approved에서만」 CHECK — 미리보기가 제출본으로 옮겨 필요 없다.
 
@@ -113,7 +113,7 @@
 | draft·rejected | submit | submitted | 작성자 | withdraw |
 | submitted | withdraw | draft | 작성자, 이번 회차에 승인이 한 번도 없을 때 [정함, 메모리 withdraw-after-approval-blocked] | — |
 | submitted | approve | submitted(다음 단계) / approved(마지막 승인 단계) | 지금 차례(§4-3) | cancel_approval |
-| submitted | reject | rejected | 지금 차례, 사유 필수 | — |
+| submitted | reject | rejected | 지금 차례, 또는 관리자(넘겨받을 사람이 없을 때 막힘을 푸는 길, Codex r2 B8), 사유 필수 | — |
 | submitted·approved | cancel_approval | submitted(그 단계로) | 바로 앞 승인을 한 사람, 다음 단계가 이번 회차에 아무것도 안 했을 때(approved면 이번 회차 지급 줄이 취소된 것까지 포함해 하나도 없을 때) | — |
 | **approved** | **send_back** | **rejected** | **지금 차례(지급 단계) 또는 관리자, 사유 필수**. 회차 닫힘 → 작성자가 고쳐 다음 회차로 제출 [추천안, 사용자 확인 대기] | — |
 | approved | pay | paid | 지금 차례(지급 단계), 예상 금액이 맞을 때만(§5-2) | cancel_payment |
@@ -173,7 +173,7 @@
 
 ### 4-5. 담당 바꾸기 `reassign` (B8)
 - 관리자가 지금 차례인 단계(승인 또는 지급)의 actor를 다른 사람으로 바꾼다. 받는 사람: 활성 · 작성자 아님(그 회차 allow_self가 켜졌으면 작성자도 됨) · 승인 단계는 그 단계 역할 또는 관리자, 지급 단계는 `finance`·`admin` [제안: 역할 조건은 쉬움].
-- 같은 트랜잭션에서 `approval_events`에 kind `reassign`, from_actor_id·to_actor_id를 먼저 쓰고 단계의 actor_id를 바꾼다. **actor_id를 바꿀 수 있는 길은 이것뿐**(트리거, §3-6).
+- `approval_events`에 kind `reassign`, from_actor_id·to_actor_id 한 줄을 INSERT하면 그 INSERT 트리거가 단계의 actor_id를 바꾼다(from이 지금 담당자와 다르면 거부). **actor_id를 바꿀 수 있는 길은 이것뿐**(§3-6). 넘겨받을 수 있는 사람이 아무도 없으면 관리자가 사유를 적고 reject 또는 send_back으로 작성자에게 돌린다(§4-1).
 - FOUNDATION §1-3 「결재선은 제출 때 정해지고 안 바뀜」과의 관계: 단계(순서·종류·역할)는 그대로이고 담당자만 바뀌며, 바뀐 전후가 기록에 남는다. FOUNDATION으로 옮길 때 이 문장을 함께 고친다.
 - 버린 것: 사용자를 비활성으로 바꿀 때 미결 건을 먼저 넘기도록 강제 — 휴가·병가처럼 비활성이 아닌 막힘은 못 푼다. 범위 밖으로 미루기 — 퇴사 한 번에 지급이 멈추고 아무도 못 푼다(실패 5). 바꾸기 어려운 정도: 쉬움.
 
@@ -218,7 +218,7 @@
 ## 6. 돈 계산과 저장 (FOUNDATION 1-1·1-6 유지, 보강만)
 - 계산은 `computeTax` 하나. 정수 원·만분율·BigInt 분수. 옛 세금 사례 전부 같은 값 [실측, test/unit/money.test.ts].
 - 세율 날짜: 부가세 = 증빙일, 원천징수·회사 대납(면제 기준 포함) = 지급일 [정함, 옛 규약].
-- 저장: 제출 때 미리보기(expense_rounds), 지급 때 확정(payments). 화면은 `amountsOf()` 하나만 읽는다: **paid → 취소 안 된 지급 줄, 그 밖 → 이번 회차 제출본**(round 0이면 없음). **금액 칸 목록(4칸 + 식)은 이미 있는 `TaxResult`(src/money/tax.ts) 한 타입과 저장·읽기 변환 한 쌍**으로 두고 제출본·지급·합계가 그것만 쓴다(§8 R6).
+- 저장: 제출 때 미리보기(expense_rounds), 지급 때 확정(payments). 화면은 `amountsOf()` 하나만 읽는다: **paid → 취소 안 된 지급 줄, submitted·approved → 이번 회차 제출본, draft·rejected → 지금 입력으로 `previewTax`(저장 안 함)**. 지난 회차 금액은 회차를 적어 따로 읽는다(반려 뒤 고친 금액과 옛 제출본이 섞이지 않게, Codex r2 N2). **금액 칸 목록(4칸 + 식)은 이미 있는 `TaxResult`(src/money/tax.ts) 한 타입과 저장·읽기 변환 한 쌍**으로 두고 제출본·지급·합계가 그것만 쓴다(§8 R6).
 - tax_inputs에는 다시 셈에 필요한 값을 **공급가까지 전부** 넣는다(§3-3·3-4).
 - **합계 타입(B9)**: `Won`의 상한은 **건별** 값에만 둔다. 합계는 상한 없는 bigint 합계 타입(`WonTotal`)으로 더하고, 화면 경계에서 십진 문자열로 넘긴다. 시험: 상한 금액 두 건의 합이 오류 없이 정확한 문자열로 나온다. 버린 것: Won 상한을 올리기 — 건별 입력 방어가 약해지고 건수가 늘면 또 넘는다.
 - 마이너스 지출결의 없음 [정함 11/11]. 지급 전에 금액을 고치려면 반려 또는 send_back.
@@ -299,3 +299,4 @@ FOLLOWUPS 후보: 주인 없는 보관소 파일 정리 작업(§5-3) · 회차�
 ## 12. 검토 기록
 - **빌더 점검**(질문 6개): Q1 승인 뒤 되돌리기 → send_back 추천안, 사용자 확인 대기(§4-1). Q2 화면을 이번에 만드나 → 이번은 서버만, 화면은 다음 계획(머리말·§9). Q5 받는 분 여러 명 → 한 건 한 명, 사람별 송금은 이후(§5-1·§7-9). Q3 잘못 올린 증빙 빼기 → 낸 적 없는 파일은 지움, 낸 파일은 다음 회차에서 뺌, 관리자 완전 삭제는 [미정](§5-3·§10). Q4 앞 회차가 본 내용 보존 → 회차 제출본(§3-1·3-3, Codex B4와 같음). Q6 승인액과 지급일 재계산액이 다르면 → 지급 화면에서 차이를 보이고 예상액이 다르면 그 건은 지급 안 함(§5-2, Codex B1과 같음).
 - **Codex 독립 검토**(gpt-6.3-astra, 추론 medium, 2026-12-25): 막는 문제 10건 모두 반영 — B1 지급 예상액 확인 §5-2 · B2 비활성 §4-6 · B3 보는 범위 §4-4 · B4 회차 제출본 §3-1·3-3 · B5 증빙 쓰는 순서 §5-3 · B6 지급 취소 §4-1 · B7 회차별 파일 §3-5·5-3 · B8 reassign·allow_self 박기 §4-2·4-5 · B9 합계 타입 §6 · B10 지금 차례 한 곳 §4-3. R5·R6·R9 사실 정정과 R15~R21 추가(§8). 비차단 메모: tax_inputs 공급가(§3-3·3-4), 취소 뒤 cancel_approval 막음(§4-1), 지급 취소 작성자 제외는 회차 allow_self(§4-1), 7-2 추정 정정(§7), reassign과 FOUNDATION §1-3(§4-5), §5-2 합계 문장 정정 — 모두 반영.
+- **Codex 2회차**(같은 모델·medium): B1~B10 중 8건 해결 확인, 남은 B4(제출본에 제목 빠짐)·B8(넘겨받을 사람이 없을 때) + 새 N1(옛 reassign 기록 재사용)·N2(반려 뒤 금액 표시) 4건 → 모두 반영(§3-3·§4-1·§3-6·§4-5·§6).
