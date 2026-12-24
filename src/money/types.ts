@@ -29,3 +29,8 @@ export function bp(x: number): Bp {
   if (!Number.isInteger(x) || x < 0 || x >= 10_000) throw new MoneyError("BP_INVALID");
   return x as Bp;
 }
+
+/** 저장된 금액의 합. 중간 합은 BigInt, 결과가 상한을 넘으면 거부. */
+export function sumWon(values: readonly number[]): Won {
+  return won(Number(values.reduce((total, value) => total + BigInt(won(value)), 0n)));
+}

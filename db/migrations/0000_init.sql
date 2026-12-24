@@ -27,6 +27,9 @@ CREATE TABLE "expenses" (
 	"author_id" integer NOT NULL,
 	"title" text NOT NULL,
 	"payee_name" text NOT NULL,
+	"payee_bank" text NOT NULL,
+	"payee_account_no" text NOT NULL,
+	"payee_account_holder" text NOT NULL,
 	"supply_krw" bigint NOT NULL,
 	"tax_rule" "tax_rule" NOT NULL,
 	"recipient_count" integer NOT NULL,
@@ -41,6 +44,7 @@ CREATE TABLE "expenses" (
 	"preview_company_borne" bigint,
 	"preview_payable" bigint,
 	"preview_formula" text,
+	"submitted_at" timestamp with time zone,
 	"created_at" timestamp with time zone NOT NULL,
 	"updated_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "expenses_supply_krw_range" CHECK ("expenses"."supply_krw" between 0 and 1000000000000000),
@@ -48,6 +52,8 @@ CREATE TABLE "expenses" (
 	CONSTRAINT "expenses_preview_withholding_range" CHECK ("expenses"."preview_withholding" between 0 and 1000000000000000),
 	CONSTRAINT "expenses_preview_company_borne_range" CHECK ("expenses"."preview_company_borne" between 0 and 1000000000000000),
 	CONSTRAINT "expenses_preview_payable_range" CHECK ("expenses"."preview_payable" between 0 and 1000000000000000),
+	CONSTRAINT "expenses_payee_account_no_digits" CHECK ("expenses"."payee_account_no" ~ '^[0-9]{6,20}$'),
+	CONSTRAINT "expenses_submitted_at_kept" CHECK ("expenses"."status" = 'draft' or "expenses"."submitted_at" is not null),
 	CONSTRAINT "expenses_recipient_count_positive" CHECK ("expenses"."recipient_count" >= 1),
 	CONSTRAINT "expenses_seq_only_submitted" CHECK (("expenses"."status" = 'submitted') = ("expenses"."current_seq" is not null))
 );
@@ -61,6 +67,10 @@ CREATE TABLE "payments" (
 	"payable" bigint NOT NULL,
 	"tax_inputs" jsonb NOT NULL,
 	"formula" text NOT NULL,
+	"pay_date" date NOT NULL,
+	"payee_bank" text NOT NULL,
+	"payee_account_no" text NOT NULL,
+	"payee_account_holder" text NOT NULL,
 	"paid_at" timestamp with time zone NOT NULL,
 	"paid_by" integer NOT NULL,
 	"cancelled_at" timestamp with time zone,
@@ -70,6 +80,7 @@ CREATE TABLE "payments" (
 	CONSTRAINT "payments_withholding_range" CHECK ("payments"."withholding" between 0 and 1000000000000000),
 	CONSTRAINT "payments_company_borne_range" CHECK ("payments"."company_borne" between 0 and 1000000000000000),
 	CONSTRAINT "payments_payable_range" CHECK ("payments"."payable" between 0 and 1000000000000000),
+	CONSTRAINT "payments_payee_account_no_digits" CHECK ("payments"."payee_account_no" ~ '^[0-9]{6,20}$'),
 	CONSTRAINT "payments_cancel_all_or_none" CHECK (num_nulls("payments"."cancelled_at", "payments"."cancelled_by", "payments"."cancel_reason") in (0, 3))
 );
 --> statement-breakpoint

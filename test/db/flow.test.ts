@@ -143,7 +143,7 @@ describe("동시 처리", () => {
   it("동시에 지급하면 하나만 성공", async () => {
     const e = await approvedExpense();
     await race((db) =>
-      db.transaction((tx) => transition(tx, e.id, "pay", u.officer, clock, { version: e.version })),
+      db.transaction((tx) => transition(tx, e.id, "pay", u.officer, clock, { version: e.version, payDate: "2026-12-24" })),
     );
     expect((await detail(e.id)).payments).toHaveLength(1);
   });
@@ -173,7 +173,7 @@ describe("날짜별 세율", () => {
 
     const later = fixedClock("2026-12-31T15:00:00Z"); // KST 2027-01-01 00:00
     await t.db.transaction((tx) =>
-      transition(tx, e.id, "pay", u.officer, later, { version: e.version }),
+      transition(tx, e.id, "pay", u.officer, later, { version: e.version, payDate: "2027-01-01" }),
     );
     const done = await detail(e.id);
     expect(done.previewWithholding).toBe(33_000);

@@ -4,7 +4,7 @@ import type { Action } from "../../src/flow/machine";
 import type { Actor } from "../../src/flow/permissions";
 import { createExpense, transition, type TransitionInput } from "../../src/flow/transition";
 import { won } from "../../src/money";
-import type { Clock } from "../../src/time";
+import { todayKst, type Clock } from "../../src/time";
 import type { z } from "zod";
 
 export type ExpenseData = z.output<typeof expenseInput>;
@@ -12,6 +12,9 @@ export type ExpenseData = z.output<typeof expenseInput>;
 export const sample: ExpenseData = {
   title: "강의료",
   payeeName: "홍길동",
+  payeeBank: "국민은행",
+  payeeAccountNo: "12345678904821",
+  payeeAccountHolder: "홍길동",
   supplyKrw: won(1_000_000),
   taxRule: "withholding",
   recipientCount: 1,
@@ -30,7 +33,12 @@ export async function draft(db: Db, author: Actor, clock: Clock, data: ExpenseDa
     },
     async run(actor: Actor, action: Action, input: Omit<TransitionInput, "version"> = {}) {
       const done = await db.transaction((tx) =>
-        transition(tx, id, action, actor, clock, { ...input, version }),
+        // 지급일을 따로 안 주면 화면 기본값처럼 오늘(KST).
+        transition(tx, id, action, actor, clock, {
+          payDate: todayKst(clock),
+          ...input,
+          version,
+        }),
       );
       version = done.version;
     },

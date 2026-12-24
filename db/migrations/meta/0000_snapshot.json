@@ -1,5 +1,5 @@
 {
-  "id": "a7410c38-fd15-41d3-9e51-2cb9e5941b91",
+  "id": "cf4a0ff8-e81a-449a-adcd-58766b2547ed",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -234,6 +234,24 @@
           "primaryKey": false,
           "notNull": true
         },
+        "payee_bank": {
+          "name": "payee_bank",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payee_account_no": {
+          "name": "payee_account_no",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payee_account_holder": {
+          "name": "payee_account_holder",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "supply_krw": {
           "name": "supply_krw",
           "type": "bigint",
@@ -322,6 +340,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "submitted_at": {
+          "name": "submitted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -387,6 +411,14 @@
         "expenses_preview_payable_range": {
           "name": "expenses_preview_payable_range",
           "value": "\"expenses\".\"preview_payable\" between 0 and 1000000000000000"
+        },
+        "expenses_payee_account_no_digits": {
+          "name": "expenses_payee_account_no_digits",
+          "value": "\"expenses\".\"payee_account_no\" ~ '^[0-9]{6,20}$'"
+        },
+        "expenses_submitted_at_kept": {
+          "name": "expenses_submitted_at_kept",
+          "value": "\"expenses\".\"status\" = 'draft' or \"expenses\".\"submitted_at\" is not null"
         },
         "expenses_recipient_count_positive": {
           "name": "expenses_recipient_count_positive",
@@ -458,6 +490,30 @@
         },
         "formula": {
           "name": "formula",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pay_date": {
+          "name": "pay_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payee_bank": {
+          "name": "payee_bank",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payee_account_no": {
+          "name": "payee_account_no",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payee_account_holder": {
+          "name": "payee_account_holder",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -571,6 +627,10 @@
         "payments_payable_range": {
           "name": "payments_payable_range",
           "value": "\"payments\".\"payable\" between 0 and 1000000000000000"
+        },
+        "payments_payee_account_no_digits": {
+          "name": "payments_payee_account_no_digits",
+          "value": "\"payments\".\"payee_account_no\" ~ '^[0-9]{6,20}$'"
         },
         "payments_cancel_all_or_none": {
           "name": "payments_cancel_all_or_none",

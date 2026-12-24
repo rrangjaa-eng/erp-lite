@@ -143,6 +143,18 @@ describe("can()", () => {
     expect(can(admin, "pay", own, on)).toBeNull();
   });
 
+  it.each([
+    ["작성자", member, officer.id, null],
+    ["박힌 지급자", officer, officer.id, null],
+    ["관리자", admin, officer.id, null],
+    ["지급자가 비었을 때 관리자", admin, null, null],
+    ["결재만 하는 팀장", lead, officer.id, "FORBIDDEN"],
+    ["열람만 하는 finance 역할", otherFinance, officer.id, "FORBIDDEN"],
+    ["지급자가 비었을 때 finance 역할", officer, null, "FORBIDDEN"],
+  ])("계좌 전체 보기: %s", (_name, actor, payerId, expected) => {
+    expect(can(actor, "view_account", facts({ payerId }), off)).toBe(expected);
+  });
+
   it("지급 취소는 지급자 또는 작성자가 아닌 관리자", () => {
     expect(can(officer, "cancel_payment", facts({}), off)).toBeNull();
     expect(can(admin, "cancel_payment", facts({}), off)).toBeNull();

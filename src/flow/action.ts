@@ -1,37 +1,38 @@
-import type { z } from "zod";
-import { getDb, type Tx } from "../../db/client";
+import { z } from "zod";
+import { getDb, type Db, type Tx } from "../../db/client";
 import { systemClock, type Clock } from "../time";
-import { AppError, type ErrorCode } from "./errors";
+import { result } from "./errors";
 import * as input from "./input";
 import type { Action } from "./machine";
+import { payMany } from "./pay-many";
 import type { Actor } from "./permissions";
+import { revealAccount } from "./queries";
 import { currentActor, setDevUser } from "./session";
 import { createExpense, transition, type TransitionInput } from "./transition";
 
-export type Result<T> = { ok: true; data: T } | { ok: false; code: ErrorCode; field?: string };
+export type { Result } from "./errors";
 
-async function result<T>(run: () => Promise<T>): Promise<Result<T>> {
-  try {
-    return { ok: true, data: await run() };
-  } catch (error) {
-    if (!(error instanceof AppError)) throw error;
-    const { code, field } = error;
-    return { ok: false, code, ...(field && { field }) };
-  }
-}
-
-/** 서버 행동 하나 = 트랜잭션 하나: 입력 파싱 → 로그인 사용자 → fn. */
-function action<S extends z.ZodType, T>(
+/** 서버 행동의 공통 순서: 입력 파싱 → 로그인 사용자 → fn. */
+function request<S extends z.ZodType, T>(
   schema: S,
-  fn: (tx: Tx, actor: Actor, clock: Clock, data: z.output<S>) => Promise<T>,
+  fn: (db: Db, actor: Actor, clock: Clock, data: z.output<S>) => Promise<T>,
 ) {
   return (raw: unknown) =>
     result(async () => {
       const data = input.parseInput(schema, raw);
       const db = getDb();
-      const actor = await currentActor(db);
-      return db.transaction((tx) => fn(tx, actor, systemClock, data));
+      return fn(db, await currentActor(db), systemClock, data);
     });
+}
+
+/** 서버 행동 하나 = 트랜잭션 하나. 여러 건 지급만 건마다 트랜잭션이다. */
+function action<S extends z.ZodType, T>(
+  schema: S,
+  fn: (tx: Tx, actor: Actor, clock: Clock, data: z.output<S>) => Promise<T>,
+) {
+  return request(schema, (db, actor, clock, data) =>
+    db.transaction((tx) => fn(tx, actor, clock, data)),
+  );
 }
 
 function step<S extends z.ZodType<{ expenseId: number; version: number }>>(
@@ -54,11 +55,14 @@ export const withdrawAction = step("withdraw", input.refInput);
 export const approveAction = step("approve", input.refInput);
 export const rejectAction = step("reject", input.rejectInput, ({ comment }) => ({ comment }));
 export const cancelApprovalAction = step("cancel_approval", input.refInput);
-export const payAction = step("pay", input.refInput);
+export const payAction = step("pay", input.payInput, ({ payDate }) => ({ payDate }));
+export const payManyAction = request(input.payManyInput, payMany);
 export const cancelPaymentAction = step("cancel_payment", input.cancelPaymentInput, ({ reason }) => ({
   reason,
 }));
-
+export const revealAccountAction = action(input.expenseRefInput, (tx, actor, clock, data) =>
+  revealAccount(tx, actor, data.expenseId, clock),
+);
 export const devLoginAction = (raw: unknown) =>
   result(async () => {
     await setDevUser(getDb(), input.parseInput(input.devLoginInput, raw).userId);

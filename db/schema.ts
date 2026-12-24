@@ -13,7 +13,7 @@ import {
   unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { MAX_WON } from "../src/limits";
+import { ACCOUNT_NO_PATTERN, MAX_WON } from "../src/limits";
 import type { TaxRule } from "../src/money/tax";
 
 // 값 목록의 정본. DB enum 과 TS 타입이 여기서 나온다.
@@ -40,6 +40,15 @@ const money = (name: string) => bigint(name, { mode: "number" });
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const inRange = (name: string, column: AnyColumn) =>
   check(name, sql`${column} between 0 and ${sql.raw(String(MAX_WON))}`);
+
+/** 받는 계좌 3칸. 지출결의의 값을 지급 줄에 그대로 복사해 남긴다. */
+const payee = () => ({
+  payeeBank: text("payee_bank").notNull(),
+  payeeAccountNo: text("payee_account_no").notNull(),
+  payeeAccountHolder: text("payee_account_holder").notNull(),
+});
+const accountDigits = (name: string, column: AnyColumn) =>
+  check(name, sql`${column} ~ ${sql.raw(`'${ACCOUNT_NO_PATTERN}'`)}`);
 
 export const teams = pgTable("teams", { id: id(), name: text().notNull() });
 
@@ -80,6 +89,7 @@ export const expenses = pgTable(
       .references(() => users.id),
     title: text().notNull(),
     payeeName: text("payee_name").notNull(),
+    ...payee(),
     supplyKrw: money("supply_krw").notNull(),
     taxRule: taxRuleEnum("tax_rule").notNull(),
     recipientCount: integer("recipient_count").notNull(),
@@ -95,6 +105,8 @@ export const expenses = pgTable(
     previewCompanyBorne: money("preview_company_borne"),
     previewPayable: money("preview_payable"),
     previewFormula: text("preview_formula"),
+    /** 마지막으로 제출한 시각. 지급일의 아래 한계. */
+    submittedAt: at("submitted_at"),
     createdAt: at("created_at").notNull(),
     updatedAt: at("updated_at").notNull(),
   },
@@ -104,6 +116,8 @@ export const expenses = pgTable(
     inRange("expenses_preview_withholding_range", t.previewWithholding),
     inRange("expenses_preview_company_borne_range", t.previewCompanyBorne),
     inRange("expenses_preview_payable_range", t.previewPayable),
+    accountDigits("expenses_payee_account_no_digits", t.payeeAccountNo),
+    check("expenses_submitted_at_kept", sql`${t.status} = 'draft' or ${t.submittedAt} is not null`),
     check("expenses_recipient_count_positive", sql`${t.recipientCount} >= 1`),
     check(
       "expenses_seq_only_submitted",
@@ -160,6 +174,9 @@ export const payments = pgTable(
     payable: money("payable").notNull(),
     taxInputs: jsonb("tax_inputs").notNull(),
     formula: text().notNull(),
+    /** 사람이 정한 지급일. 원천징수·회사 대납 세율의 기준일. */
+    payDate: date("pay_date").notNull(),
+    ...payee(),
     paidAt: at("paid_at").notNull(),
     paidBy: integer("paid_by")
       .notNull()
@@ -173,6 +190,7 @@ export const payments = pgTable(
     inRange("payments_withholding_range", t.withholding),
     inRange("payments_company_borne_range", t.companyBorne),
     inRange("payments_payable_range", t.payable),
+    accountDigits("payments_payee_account_no_digits", t.payeeAccountNo),
     check(
       "payments_cancel_all_or_none",
       sql`num_nulls(${t.cancelledAt}, ${t.cancelledBy}, ${t.cancelReason}) in (0, 3)`,

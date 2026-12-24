@@ -33,6 +33,10 @@ const payment = () => ({
   payable: 1,
   taxInputs: {},
   formula: "-",
+  payDate: "2026-12-24",
+  payeeBank: "국민은행",
+  payeeAccountNo: "123456789012",
+  payeeAccountHolder: "홍길동",
   paidAt: clock.now(),
   paidBy: u.officer.id,
 });
@@ -83,6 +87,23 @@ describe("DB 가 지키는 것", () => {
       t.db.insert(approvalSteps).values({ ...step, approverRole: "admin", approverId: u.admin.id }),
       "approval_steps_approver_pinned",
     );
+  });
+
+  it("계좌 번호는 숫자 6~20자리", async () => {
+    for (const payeeAccountNo of ["12345", "123-456789", "1".repeat(21)]) {
+      await violates(
+        t.db.update(expenses).set({ payeeAccountNo }),
+        "expenses_payee_account_no_digits",
+      );
+      await violates(
+        t.db.insert(payments).values({ ...payment(), payeeAccountNo }),
+        "payments_payee_account_no_digits",
+      );
+    }
+  });
+
+  it("초안이 아니면 제출 시각이 있어야 한다", async () => {
+    await violates(t.db.update(expenses).set({ status: "approved" }), "expenses_submitted_at_kept");
   });
 
   it("없는 사람은 가리킬 수 없다(FK)", async () => {

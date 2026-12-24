@@ -35,3 +35,9 @@ export async function cancelPayment(raw: unknown) {
 export async function devLogin(raw: unknown) {
   return flow.devLoginAction(raw);
 }
+export async function payManyExpenses(raw: unknown) {
+  return flow.payManyAction(raw);
+}
+export async function revealAccount(raw: unknown) {
+  return flow.revealAccountAction(raw);
+}

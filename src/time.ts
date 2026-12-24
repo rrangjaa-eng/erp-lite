@@ -5,6 +5,16 @@ export const systemClock: Clock = { now: () => new Date() };
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 /** 한국은 서머타임이 없어 UTC+9 더하기로 충분하다. 서버 시간대에 기대지 않는다. */
+const isoDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+export function kstDate(at: Date): string {
+  return isoDate(at.getTime() + KST_OFFSET_MS);
+}
+
 export function todayKst(clock: Clock): string {
-  return new Date(clock.now().getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
+  return kstDate(clock.now());
+}
+
+export function addDays(date: string, days: number): string {
+  return isoDate(Date.parse(date) + days * 24 * 60 * 60 * 1000);
 }

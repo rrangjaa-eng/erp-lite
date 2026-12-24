@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { systemClock, todayKst } from "../../src/time";
 import { openTestDb, DATABASE_URL } from "../helpers/db";
 import { sample } from "../helpers/flow";
 
@@ -63,6 +64,33 @@ describe("서버 행동", () => {
     const ref = { expenseId: made.data.id, version: made.data.version };
     expect(await a.submitAction(ref)).toMatchObject({ ok: true });
     expect(await a.submitAction(ref)).toEqual({ ok: false, code: "CONFLICT" });
+  });
+
+  it("여러 건 지급·계좌 보기 서버 행동", async () => {
+    const a = await load();
+    const login = (userId: number) => a.devLoginAction({ userId });
+    await login(u.member.id);
+    const made = await a.createExpenseAction(sample);
+    if (!made.ok) throw new Error(made.code);
+    const expenseId = made.data.id;
+    const sent = await a.submitAction({ expenseId, version: made.data.version });
+    if (!sent.ok) throw new Error(sent.code);
+    expect(await a.revealAccountAction({ expenseId })).toMatchObject({
+      data: { accountNo: sample.payeeAccountNo },
+    });
+    await login(u.lead.id);
+    expect(await a.revealAccountAction({ expenseId })).toEqual({ ok: false, code: "FORBIDDEN" });
+    const first = await a.approveAction({ expenseId, version: sent.data.version });
+    if (!first.ok) throw new Error(first.code);
+    await login(u.officer.id);
+    const second = await a.approveAction({ expenseId, version: first.data.version });
+    if (!second.ok) throw new Error(second.code);
+
+    const items = [{ expenseId, version: second.data.version }];
+    expect(await a.payManyAction({ items, payDate: "" })).toMatchObject({ field: "payDate" });
+    // 서버 행동은 진짜 시계를 쓴다. 제출도 같은 시계라 오늘 지급은 항상 범위 안이다.
+    const paid = await a.payManyAction({ items, payDate: todayKst(systemClock) });
+    expect(paid).toMatchObject({ ok: true, data: [{ expenseId, ok: true }] });
   });
 
   it("없는 사용자로는 로그인할 수 없다", async () => {

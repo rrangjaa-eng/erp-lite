@@ -20,7 +20,7 @@ export type Facts = {
 /** 할 수 없으면 이유 코드. 상태가 맞는지는 전환 표(machine.ts)가 먼저 본다. */
 export function can(
   actor: Actor,
-  action: Action,
+  action: Action | "view_account",
   f: Facts,
   { allowSelf }: { allowSelf: boolean },
 ): ErrorCode | null {
@@ -34,6 +34,9 @@ export function can(
     case "edit":
     case "submit":
       return only(isAuthor);
+    case "view_account":
+      // 계좌 번호 전체. 결재만 하는 사람과 finance 역할 열람자는 가린 번호만 본다.
+      return only(isAuthor || isAdmin || actor.id === f.payerId);
     case "delete":
       // 결재 줄과 기록은 지우지 않으므로, 낸 적 있는 초안은 남는다.
       return only(isAuthor) ?? (f.round > 0 ? "HAS_HISTORY" : null);
@@ -136,5 +139,18 @@ export function inboxFor(actor: Actor, allowSelf: boolean): SQL | undefined {
     sql`exists (select 1 from ${approvalSteps}
       where ${approvalSteps.expenseId} = ${expenses.id} and ${approvalSteps.round} = ${expenses.round}
         and ${approvalSteps.seq} = ${expenses.currentSeq} and ${mine})`,
+  );
+}
+
+/** 지급 대상: 승인됐고 내가 지급할 수 있는 것. can() 의 "pay" 와 같은 규칙이다. */
+export function payQueueFor(actor: Actor, allowSelf: boolean): SQL | undefined {
+  const mine =
+    actor.role === "admin"
+      ? sql`(${expenses.payerId} = ${actor.id} or ${expenses.payerId} is null)`
+      : eq(expenses.payerId, actor.id);
+  return and(
+    eq(expenses.status, "approved"),
+    mine,
+    allowSelf ? undefined : ne(expenses.authorId, actor.id),
   );
 }

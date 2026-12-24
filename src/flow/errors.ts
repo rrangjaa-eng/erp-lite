@@ -24,3 +24,16 @@ export class AppError extends Error {
     this.name = "AppError";
   }
 }
+
+export type Result<T> = { ok: true; data: T } | { ok: false; code: ErrorCode; field?: string };
+
+/** AppError 만 결과로 바꾼다. 그 밖의 오류는 그대로 올린다. */
+export async function result<T>(run: () => Promise<T>): Promise<Result<T>> {
+  try {
+    return { ok: true, data: await run() };
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    const { code, field } = error;
+    return { ok: false, code, ...(field && { field }) };
+  }
+}

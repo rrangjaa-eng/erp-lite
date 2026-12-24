@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bp, DEFAULT_RATES, MoneyError, won } from "../../src/money";
+import { MAX_WON } from "../../src/limits";
+import { bp, DEFAULT_RATES, MoneyError, sumWon, won } from "../../src/money";
 import { computeTax, type Rates, type TaxRule } from "../../src/money/tax";
 import { roundFraction } from "../../src/money/round";
 
@@ -175,5 +176,19 @@ describe("computeTax", () => {
       "최소 징수액",
     );
     expect(tax("none", 500).formula).toContain("500원");
+  });
+});
+
+describe("합계", () => {
+  it("저장된 금액을 더한다", () => {
+    expect(sumWon([])).toBe(0);
+    expect(sumWon([33_000, 0, 967_000])).toBe(1_000_000);
+    expect(sumWon([MAX_WON - 1, 1])).toBe(MAX_WON);
+  });
+
+  it("상한을 넘거나 정수 원이 아니면 거부", () => {
+    expect(() => sumWon([MAX_WON, 1])).toThrow("WON_TOO_LARGE");
+    expect(() => sumWon([1.5, 1.5])).toThrow("WON_NOT_INTEGER");
+    expect(() => sumWon([-1, 2])).toThrow("WON_NEGATIVE");
   });
 });

@@ -1,11 +1,16 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import type { Tx } from "../../db/client";
-import { approvalEvents, approvalSteps, expenses, payments } from "../../db/schema";
+import {
+  approvalEvents,
+  approvalSteps,
+  expenses,
+  payments,
+} from "../../db/schema";
 import { todayKst, type Clock } from "../time";
 import { taxFor } from "./amounts";
 import { AppError } from "./errors";
-import type { expenseInput } from "./input";
+import { assertPayDate, type expenseInput } from "./input";
 import { approvalState, lookup, type Action } from "./machine";
 import { buildRoute, can, findAdminIds, findTeamLeadOf, visibleTo, type Actor } from "./permissions";
 import { settingOn } from "./rates";
@@ -15,6 +20,7 @@ export type TransitionInput = {
   data?: z.output<typeof expenseInput>;
   comment?: string;
   reason?: string;
+  payDate?: string;
 };
 
 type Expense = typeof expenses.$inferSelect;
@@ -75,7 +81,7 @@ export async function loadExpense(tx: Tx, actor: Actor, expenseId: number) {
 }
 
 /** 제출: 결재 줄·지급자를 박고 오늘 기준 미리보기 세금을 저장한다. */
-async function prepareSubmit(tx: Tx, e: Expense, today: string) {
+async function prepareSubmit(tx: Tx, e: Expense, today: string, now: Date) {
   const { steps, payerId } = buildRoute({
     route: await settingOn(tx, "approval_route", today),
     authorId: e.authorId,
@@ -91,6 +97,7 @@ async function prepareSubmit(tx: Tx, e: Expense, today: string) {
       round,
       payerId,
       currentSeq: 1,
+      submittedAt: now,
       previewVat: tax.vat,
       previewWithholding: tax.withholding,
       previewCompanyBorne: tax.companyBorne,
@@ -135,6 +142,7 @@ export async function transition(
   let patch: Partial<typeof expenses.$inferInsert> = {};
   // 딸린 줄은 expenses 줄을 잠근 뒤에 쓴다.
   let write: () => PromiseLike<unknown> = async () => {};
+  const extra: { paymentId?: number } = {};
   const event = (seq: number, kind: "approved" | "rejected" | "cancelled", comment?: string) => {
     const stepId = roundSteps.find((s) => s.seq === seq)!.id;
     return () =>
@@ -155,7 +163,7 @@ export async function transition(
       patch = { currentSeq: null };
       break;
     case "submit":
-      ({ patch, write } = await prepareSubmit(tx, e, today));
+      ({ patch, write } = await prepareSubmit(tx, e, today, now));
       break;
     case "approve": {
       const seq = state.current!.seq;
@@ -174,16 +182,26 @@ export async function transition(
       write = event(state.undo!.seq, "cancelled");
       break;
     case "pay": {
-      const { tax, inputs } = await taxFor(tx, e, today);
+      const { payDate } = input;
+      assertPayDate(payDate, e.submittedAt!, clock);
+      const { tax, inputs } = await taxFor(tx, e, payDate);
       const { vat, withholding, companyBorne, payable, formula } = tax;
-      write = () =>
-        tx.insert(payments).values({
-          expenseId: e.id,
-          ...{ vat, withholding, companyBorne, payable, formula },
-          taxInputs: inputs,
-          paidAt: now,
-          paidBy: actor.id,
-        });
+      const { payeeBank, payeeAccountNo, payeeAccountHolder } = e;
+      write = async () => {
+        const [paid] = await tx
+          .insert(payments)
+          .values({
+            expenseId: e.id,
+            ...{ vat, withholding, companyBorne, payable, formula },
+            ...{ payeeBank, payeeAccountNo, payeeAccountHolder },
+            payDate,
+            taxInputs: inputs,
+            paidAt: now,
+            paidBy: actor.id,
+          })
+          .returning({ id: payments.id });
+        extra.paymentId = paid!.id;
+      };
       break;
     }
     case "cancel_payment": {
@@ -216,5 +234,5 @@ export async function transition(
     : await tx.delete(expenses).where(locked).returning({ id: expenses.id });
   if (changed.length === 0) throw new AppError("CONFLICT");
   await write();
-  return { id: e.id, version };
+  return { id: e.id, version, ...extra };
 }
