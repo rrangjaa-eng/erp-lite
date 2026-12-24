@@ -1,6 +1,6 @@
 # 지출결의 → 결재 → 지급 기초 설계 (전체판)
 
-작성 2026-12-25 KST · 상태: **초안, 사용자 확인 전**(확인 전에는 새 코드를 쓰지 않는다) · 독립 검토(§12) 반영판
+작성 2026-12-25 KST · 상태: **초안, 사용자 확인 전**(확인 전에는 새 코드를 쓰지 않는다) · 독립 검토(§12) 반영판 · 설정 설계 Codex 1회차(자기 결재·권한·지급 확인) 반영
 표시: [정함] 사용자가 정한 것(날짜·근거) · [제안] 이 문서의 판단(바꿀 수 있음) · [실측] 코드·파일로 확인 · [미정] 아직 안 정함
 바꾸기 어려운 정도: **쉬움**(코드만) · **보통**(마이그레이션 1번, 데이터 옮김 없음) · **어려움**(쌓인 데이터를 옮겨야 함)
 
@@ -49,12 +49,12 @@
 |---|---|---|
 | teams | 팀 | id, name(unique), **lead_user_id**(팀장, null = 없음) |
 | users | 사람 | id, name, team_id, **active**(퇴사·정지). 권한은 `user_roles`→`roles`→`role_capabilities`(여러 역할 가능), 직책(팀장)은 teams 쪽 관계 [설정 설계 §3·§4, 사용자 12/25 04:45 「범용으로」] |
-| roles·role_capabilities·user_roles · approval_routes·route_teams·route_tax_kinds·route_steps · tax_kinds·tax_kind_versions | 회사가 만드는 역할·결재 순서·세금 종류 | 설정 설계 §3·§5·§9 |
+| roles·role_capabilities·user_roles · approval_routes·route_teams·route_tax_kinds·route_categories·route_steps · tax_kinds·tax_kind_versions · expense_categories · admin_change_requests | 회사가 만드는 역할·결재 순서·세금 종류·비목, 자기 권한 증가 요청 | 설정 설계 §3·§5·§9 |
 | **admin_events** | 관리자 쓰기 기록, 덧붙이기만 | 설정 설계 §8 |
 | settings | 회사마다 다른 「지금 값」 한 줄짜리(지금은 `company_name`뿐) | (key, valid_from) PK, value jsonb |
 | expenses | 지출결의 한 건의 **지금 고치는 내용**과 상태 | 3-2 |
 | **expense_rounds** | **제출 한 번 = 한 줄, 쓰면 안 바뀜**. 결재·지급의 근거 | 3-3 |
-| approval_steps | 회차별 결재선(승인 단계 + **지급 단계**) | (expense_id, round) FK → expense_rounds, seq, kind(`approve`·`pay`), **단계 출처**(assignee_kind `team_lead`·`role`·`person`·`backup`, role_id — reassign 자격과 결재란 표시용), **actor_id(사람 id, null 없음)** |
+| approval_steps | 회차별 결재선(승인 단계 + **지급 단계**) | (expense_id, round) FK → expense_rounds, seq, kind(`approve`·`pay`), **원래 출처**(source_kind `team_lead`·`role`·`person`·`backup`·`pay_fallback`, source_team_id·source_role_id·source_user_id — 바뀌지 않음, 자격 확인·결재란 표시용), **지금 담당자 actor_id(사람 id, null 없음, reassign으로만 바뀜)** [설정 설계 §5-4, Codex B9] |
 | approval_events | 결정 기록, 덧붙이기만 | step_id, kind(`approved`·`rejected`·`cancelled`·`sent_back`·`reassign`), actor_id, comment, from_actor_id·to_actor_id(reassign만), at |
 | payments | 실제 지급, 취소돼도 남음 | 3-4 |
 | evidence_files | 증빙 파일 정보(내용은 파일 보관소). 파일은 지출결의 것 | 3-5 |
@@ -76,6 +76,7 @@
 | payee_bank, payee_account_no, payee_account_holder | 3칸 모두 초안부터 필수, 번호는 숫자 6~20자리 | 지금은 계좌 이체만 [§5-1] |
 | supply_krw | bigint, 0~MAX_WON | FOUNDATION 1-1 |
 | tax_kind_id(FK → tax_kinds), recipient_count, evidence_date | | 세금 종류는 회사가 만든다(설정 설계 §9) |
+| category_id(FK → expense_categories, NOT NULL) | 비목 하나, 활성 비목만 고름 | 결재 순서 조건·손익 분류, 쌓인 뒤 넣기 어려움(설정 설계 §5-3) |
 | status | `draft·submitted·approved·rejected·paid`, 유일한 상태 정본 | FOUNDATION 1-3 |
 | round | 제출할 때마다 +1. 0 = 한 번도 안 냄 | |
 | current_seq | `submitted`·`approved`일 때만 값. 지금 차례인 단계 | approved에서는 지급 단계 |
@@ -86,12 +87,12 @@
 
 ### 3-3. expense_rounds 칸 (제출 때 한 번 씀, 덧붙이기만)
 
-(expense_id, round) PK · submitted_at · **결재 대상 입력 전부**: title, supply_krw, tax_kind_id, recipient_count, payee_name, payee_bank, payee_account_no, payee_account_holder, evidence_date · **tax_inputs jsonb**(공급가 포함, 그날 적용된 규칙 값 — 세금 종류 id·이름·방식·적용 시작일, 세율 만분율·끝처리 단위·방식·면제 기준·최소 징수액·대납 방식·인원·증빙일·기준일) · preview_vat·withholding·company_borne·payable·formula · **allow_self_approval(제출 때 값을 박음)** · **route_id·순서 이름**(어느 결재 순서로 골랐나).
+(expense_id, round) PK · submitted_at · **결재 대상 입력 전부**: title, supply_krw, tax_kind_id, **category_id·비목 이름**, recipient_count, payee_name, payee_bank, payee_account_no, payee_account_holder, evidence_date · **작성자의 제출 당시 team_id·팀 이름** · **tax_inputs jsonb**(공급가 포함, 그날 적용된 규칙 값 — 세금 종류 id·이름·방식·적용 시작일, 세율 만분율·끝처리 단위·방식·면제 기준·최소 징수액·대납 방식·인원·증빙일·기준일) · preview_vat·withholding·company_borne·payable·formula · **route_snapshot jsonb**(고른 결재 순서의 불변 사본: id·version·이름·priority·조건·단계 전부, 설정 설계 §5-6). 앞 판의 `allow_self_approval` 칸은 없앤다(설정 설계 §7, Codex B1).
 - DB 트리거가 UPDATE·DELETE를 거부한다(approval_events와 같은 방식).
 - 시험: 어느 회차든 tax_inputs만으로 computeTax를 다시 돌리면 저장된 미리보기 4칸·식과 같다.
 
 ### 3-4. payments 칸
-(expense_id, round) FK → expense_rounds · vat·withholding·company_borne·payable(확정 4칸) · tax_inputs jsonb(3-3과 같은 모양, 기준일 = 지급일, **공급가 포함 — 이것만으로 computeTax를 다시 돌려 같은 값**, 시험) · formula · pay_date · paid_at·paid_by · cancelled_at·by·reason(셋 함께) · **취소 안 된 지급은 지출결의당 1건**(부분 unique).
+(expense_id, round) FK → expense_rounds · vat·withholding·company_borne·payable(확정 4칸) · tax_inputs jsonb(3-3과 같은 모양, 세율 기준일은 방식대로 — 부가세 = 증빙일, 원천징수·회사 대납 = 지급일 — 두 날짜와 적용한 세금 종류 버전(kind_id·valid_from)을 함께 담음, **공급가 포함 — 이것만으로 computeTax를 다시 돌려 같은 값**, 시험) · formula · pay_date(**≤ 지급한 날 KST 오늘**, §5-2) · paid_at·paid_by · cancelled_at·by·reason(셋 함께) · **취소 안 된 지급은 지출결의당 1건**(부분 unique).
 - 계좌 사본 칸은 두지 않는다 [제안]: 지급이 가리키는 회차 제출본에 계좌가 안 바뀌고 남아 있다. 같은 값을 두 곳에 두지 않는다. 바꾸기 어려운 정도: 보통.
 
 ### 3-5. evidence_files · expense_round_files
@@ -99,7 +100,7 @@
 - expense_round_files: 제출 때 `in_next_round`인 파일을 그 회차로 복사. 트리거로 UPDATE·DELETE 거부.
 
 ### 3-6. DB가 직접 지키는 것 (코드만 믿지 않음, 옛 N3)
-상태 enum · 금액 범위(건별) · 결재 순서 기본 1개·우선순위 겹침 없음(설정 설계 §5-1) · 상태와 칸의 짝(`current_seq`는 submitted·approved에서만, round>0 ⇔ doc_no 있음) · 취소 세 칸 함께 · 취소 안 된 지급 1건 · 팀장 1명(`teams.lead_user_id` 칸 하나라 저절로) · 모든 FK · **approval_events·expense_rounds·expense_round_files·admin_events는 UPDATE·DELETE 거부 트리거** · **자기 결재 불변식 트리거**(작성자 아닌 승인 단계 ≥1·지급 actor ≠ 작성자·지급 actor `pay` 보유·승인 기록 actor = 단계 actor·paid_by = 지급 단계 actor, 설정 설계 §7) · payments는 취소 칸 말고는 UPDATE 거부 · **approval_steps는 직접 UPDATE를 모두 거부하고, actor_id는 `reassign` 이벤트를 INSERT할 때 그 INSERT 트리거만 바꾼다**(옛 이벤트를 다시 써서 기록 없이 바꾸는 길이 없음, Codex r2 N1, §4-5).
+상태 enum · 금액 범위(건별) · 결재 순서 기본 1개·우선순위 겹침 없음(설정 설계 §5-1) · 상태와 칸의 짝(`current_seq`는 submitted·approved에서만, round>0 ⇔ doc_no 있음) · 취소 세 칸 함께 · 취소 안 된 지급 1건 · 팀장 1명(`teams.lead_user_id` 칸 하나라 저절로) · 모든 FK · **approval_events·expense_rounds·expense_round_files·admin_events는 UPDATE·DELETE 거부 트리거** · **자기 결재 불변식 트리거**(작성자 아닌 승인 단계 ≥1·모든 승인 단계와 승인 기록 actor ≠ 작성자·승인 기록 actor = 단계 actor·paid_by = 지급 단계 actor이고 지금 `pay` 보유·paid_by = 작성자면 `self_pay_allowed` 참·그 회차 작성자 아닌 승인 기록 ≥1, 설정 설계 §7) · `tax_kinds.method` UPDATE 거부(설정 설계 §9) · payments는 취소 칸 말고는 UPDATE 거부 · **approval_steps는 직접 UPDATE를 모두 거부하고, actor_id는 `reassign` 이벤트를 INSERT할 때 그 INSERT 트리거만 바꾼다**(옛 이벤트를 다시 써서 기록 없이 바꾸는 길이 없음, Codex r2 N1, §4-5).
 
 버린 것: 「지운 행 숨기기(휴지통)」 — 지울 수 있는 것은 한 번도 안 낸 초안과 한 번도 안 올라간 파일뿐이라 필요 없다. 「미리보기는 submitted·approved에서만」 CHECK — 미리보기가 제출본으로 옮겨 필요 없다.
 
@@ -109,17 +110,17 @@
 
 | 지금 | 행동 | 다음 | 누가 | 되돌리기 |
 |---|---|---|---|---|
-| (없음) | create | draft | 로그인한 활성 사용자 | delete |
+| (없음) | create | draft | 지금 `expense.create`를 가진 활성 사용자 | delete |
 | draft·rejected | edit · attach · detach | 그대로 | 작성자 | — |
 | draft | delete | (삭제) | 작성자, 한 번도 안 낸 것만 | — |
-| draft·rejected | submit | submitted | 작성자 | withdraw |
+| draft·rejected | submit | submitted | 작성자 + 지금 `expense.create` 보유(Codex B10) | withdraw |
 | submitted | withdraw | draft | 작성자, 이번 회차에 승인이 한 번도 없을 때 [정함, 메모리 withdraw-after-approval-blocked] | — |
-| submitted | approve | submitted(다음 단계) / approved(마지막 승인 단계) | 지금 차례(§4-3) | cancel_approval |
+| submitted | approve | submitted(다음 단계) / approved(마지막 승인 단계) | 지금 차례 + 지금 자격(§4-3) | cancel_approval |
 | submitted | reject | rejected | 지금 차례, 또는 `expense.manage` 보유자(넘겨받을 사람이 없을 때 막힘을 푸는 길, Codex r2 B8), 사유 필수 | — |
 | submitted·approved | cancel_approval | submitted(그 단계로) | 바로 앞 승인을 한 사람, 다음 단계가 이번 회차에 아무것도 안 했을 때(approved면 이번 회차 지급 줄이 취소된 것까지 포함해 하나도 없을 때) | — |
 | **approved** | **send_back** | **rejected** | **지금 차례(지급 단계) 또는 `expense.manage` 보유자, 사유 필수**. 회차 닫힘 → 작성자가 고쳐 다음 회차로 제출 [정함, 사용자 카드 12/25 03:48 KST] | — |
-| approved | pay | paid | 지금 차례(지급 단계), 예상 금액이 맞을 때만(§5-2) | cancel_payment |
-| paid | cancel_payment | approved | 그 지급의 담당자 또는 `expense.manage` 보유자, 사유 필수. 작성자는 그 회차에 박힌 allow_self가 켜졌을 때만 | — |
+| approved | pay | paid | 지금 차례(지급 단계) + 지금 활성·`pay`(작성자면 지급 예외가 지금 참), 예상값이 모두 맞고 지급일 ≤ 오늘일 때만(§5-2) | cancel_payment |
+| paid | cancel_payment | approved | 그 지급을 한 사람(지금 활성·`pay`) 또는 작성자 아닌 `expense.manage` 보유자, 사유 필수. 작성자는 자기가 지급한 경우(지급 예외)에만 | — |
 | submitted·approved | **reassign** | 그대로 | **`expense.manage` 보유자**(§4-5) | 다시 reassign |
 
 - 모든 쓰기는 `transition()` 하나를 지난다: 볼 수 있나 → version 같나 → 표에 있나 → `can()` → 칸 바꾸기 → `UPDATE … WHERE id AND status AND version` 0줄이면 CONFLICT → 같은 트랜잭션에서 제출본·단계·기록·지급·증빙 쓰기.
@@ -137,12 +138,13 @@
 | 역할 R | R 보유 활성·작성자 아닌 사람 중 id 최소. 아무도 없음 → 막음 | 다른 보유자가 있으면 그 사람, 작성자뿐이면 건너뜀 |
 | 지정한 사람 | 그 사람(활성). 비활성 → 막음 | 건너뜀 |
 | (작성자 아닌 승인 단계 0개) | `expense.backup_approve` 보유 활성·작성자 아닌 사람 중 id 최소. 없음 → `NO_APPROVER` | — |
-| 지급(마지막) | 같은 세 종류로 풀되 `pay` 보유·작성자 아님. 아니면 `pay` 보유 활성·작성자 아닌 사람 중 id 최소. 없음 → `NO_PAYER` | 작성자는 못 맡음 |
+| 지급(마지막) | 같은 세 종류로 풀되 `pay` 보유·작성자 아님. 아니면 `pay` 보유 활성·작성자 아닌 사람 중 id 최소. 그래도 없고 작성자가 `pay` 보유 → 작성자(지급 예외). 아니면 `NO_PAYER` | 지급 예외만(아래) |
 
 - 앞 판의 `finance_officer_id`(카드 03:08 「경영관리 담당 한 사람」)·`approval_route`·`approval_threshold`는 없앤다: 한 사람을 정하고 싶은 회사는 「지정한 사람」 단계로, 큰 금액은 조건 있는 결재 순서로 같은 것을 적는다(사용자 04:45 「범용으로」가 덮음, 설정 설계 §0·§10).
-- 본인 결재·지급 허용은 설정 스위치가 아니라 **제출 때 「작성자 말고 활성 사용자가 0명」인지로 판정**(카드 01:52 규칙과 맞음, 설정 설계 §7). **판정값은 제출 때 그 회차 제출본(`allow_self_approval` 칸)에 박는다** — 뒤에 사람이 바뀌어도 진행 중인 회차가 멈추지 않는다(B8).
+- **자기 승인은 언제나 금지**: 승인 단계에 작성자가 박히는 일이 없고, 모든 회차는 작성자 아닌 승인 1회 이상을 거친다(카드 01:52, 설정 설계 §7, Codex B1). 그래서 **혼자 쓰는 회사는 지출결의를 끝까지 처리할 수 없다**(규칙의 결과).
+- **지급 예외**: 작성자가 자기 건을 지급할 수 있는 것은 지급하는 그때 「작성자 말고 `pay`를 가진 활성 사용자 0명」일 때만. 제출 때 박지 않고 지급·지급자 계좌 보기·reassign 때마다 `self_pay_allowed` 하나로 다시 확인한다. 앞 판의 「제출 때 판정해 회차에 박음」은 버린다 — 다른 직원을 잠시 비활성으로 바꾸고 내면 혼자 승인·지급할 수 있었다.
 - 같은 사람이 팀장이자 경영관리면 두 승인 단계를 모두 맡는다(사람 기준으로 합치지 않음) [제안: 두 번 누르게 되지만 결재란 모양이 회사 규칙 그대로 남음. 합치기를 원하면 쉬움].
-- 박힌 사람은 뒤에 팀장·역할·결재 순서가 바뀌어도 그 회차에 남는다. 박힌 사람이 퇴사하면 `expense.manage` 보유자가 reassign한다(§4-5).
+- 박힌 사람은 뒤에 팀장·역할·결재 순서가 바뀌어도 그 회차에 남지만, **행동하는 그때 자격을 다시 확인**한다(§4-3). 퇴사하거나 자격을 잃으면 막힌 곳에 나오고 `expense.manage` 보유자가 reassign한다(§4-5).
 
 **왜 지급 담당자를 단계로 바꾸나(지금 코드는 `expenses.payer_id`)**: 지급 담당자는 회차마다 정해지는 사람인데 지출결의 칸에 두면 반려·회수 뒤에도 지난 담당자가 남는다(§8 R1). 단계로 두면 「지금 회차의 지금 차례」 규칙 하나로 승인과 지급을 같이 다룬다. 버린 것: 반려·회수 때 payer_id를 비우기 — null이 「관리자 누구나」 뜻과 겹쳐 오히려 권한이 넓어진다. 바꾸기 어려운 정도: 보통(마이그레이션 전이라 지금은 쉬움).
 
@@ -150,27 +152,27 @@
 
 ### 4-3. 「지금 차례」는 DB 한 곳에서 읽는다
 
-- **지금 차례인 사람 = `approval_steps`에서 round = expenses.round, seq = current_seq인 행의 actor_id.** 다른 정의는 없다(결재선을 만들 때 자격·관리자 넘김·자기 결재를 이미 다 따졌으므로).
-- 조회 함수(`loadExpense`·결재함·지급 목록)는 모두 같은 SQL 조각 `currentStepJoin` 하나로 `current_actor_id`·`current_kind`를 읽는다. `can()`은 그렇게 읽힌 값을 `actor.id`와 비교할 뿐 TS에서 다시 판정하지 않는다. 목록과 `can()`이 같은 칸을 읽으니 갈라질 자리가 없다.
-- 버린 것: TS 판정 + 같은 규칙의 SQL 조건 쌍과 일치 시험 — 두 구현이 남아 사례표에서 빠진 예외로 다시 갈라진다(B10, 실패 1). DB 함수로 자격 판정 — 결재선을 박는 지금 구조에선 판정할 것이 남지 않는다. 바꾸기 어려운 정도: 쉬움.
+- **지금 차례인 사람 = `approval_steps`에서 round = expenses.round, seq = current_seq인 행의 actor_id**, 그리고 그 사람이 **지금** 그 단계 자격을 가졌는가(`stepQualified`, 설정 설계 §5-5: 활성 + 원래 출처 자격, 지급은 `pay`, Codex B4). 다른 정의는 없다.
+- 조회 함수(`loadExpense`·결재함·지급 목록)는 모두 같은 SQL 조각 `currentStepJoin`(+ `stepQualified`) 하나로 `current_actor_id`·`current_kind`·`current_qualified`를 읽는다. `can()`은 그렇게 읽힌 값을 `actor.id`와 비교할 뿐 TS에서 다시 판정하지 않는다. 목록과 `can()`이 같은 칸을 읽으니 갈라질 자리가 없다. 여러 건 지급은 건마다 자기 트랜잭션 안에서 이것을 다시 읽는다.
+- 버린 것: TS 판정 + 같은 규칙의 SQL 조건 쌍과 일치 시험 — 두 구현이 남아 사례표에서 빠진 예외로 다시 갈라진다(B10, 실패 1). TS에서 자격을 따로 판정 — 자격 확인도 SQL 조각 `stepQualified` 하나라 목록과 `can()`이 같은 답을 낸다. 바꾸기 어려운 정도: 쉬움.
 - 시험: 결재함·지급 목록에 나오는 건과 `can(approve|pay)`가 통과하는 건이 같다(같은 칸을 읽는다는 것의 확인, reassign 전후 포함).
 
 | 행동 | 허용 |
 |---|---|
 | view | §4-4 |
 | edit·attach·detach·delete·submit·withdraw | 작성자 |
-| approve | 지금 차례(kind approve) |
+| approve | 지금 차례(kind approve) + 지금 자격 |
 | reject | 지금 차례(kind approve), 또는 `expense.manage`(§4-1·§4-5, 사유 필수) |
 | cancel_approval | 바로 앞 승인자 |
-| pay·send_back | 지금 차례(kind pay). send_back은 `expense.manage`도 |
-| cancel_payment | 그 지급의 담당자 또는 `expense.manage`. 작성자는 그 회차 allow_self가 켜졌을 때만 |
+| pay·send_back | 지금 차례(kind pay) + 지금 활성·`pay`. send_back은 `expense.manage`도 |
+| cancel_payment | 그 지급을 한 사람(지금 `pay`) 또는 작성자 아닌 `expense.manage` |
 | reassign | `expense.manage` |
-| view_account | 작성자 · `expense.manage` · `expense.view_account`(볼 수 있는 회차의 계좌) · **상태가 approved·paid이고 이번 회차 지급 단계의 actor** |
+| view_account | 설정 설계 §3-5 `can(view_account)` 한 곳: 작성자 · `expense.view_account` 보유자(볼 수 있는 회차의 계좌) · 상태가 approved·paid이고 이번 회차 지급 단계 actor이며 **지금** 활성·`pay`. **`expense.manage` 단독은 못 봄**(Codex B3) |
 
 코드는 능력만 묻는다(`can(actor, 능력)`), 역할 이름·id를 비교하지 않는다(설정 설계 §3-1, 린트).
 
 ### 4-4. 보는 범위 (목록·상세·증빙·404가 같은 함수 하나)
-- **작성자·`expense.manage`**: 그 건 전부(지금 고치는 내용 + 모든 회차 제출본·파일).
+- **작성자·`expense.manage`**: 그 건 전부(지금 고치는 내용 + 모든 회차 제출본·파일). 단 계좌 전체 번호는 §4-3 view_account만(manage는 가린 번호).
 - **결재선에 박혔던 사람(승인·지급, 지난 회차 포함)**: **자기가 참여한 회차의 제출본과 그 회차 파일만**. 지금 고치는 내용(아직 안 낸 수정·새 파일)은 못 본다.
 - **`expense.view_all`**: 모든 건의 제출본과 회차 파일(전사 열람 능력, 설정 설계 §3-1). 지금 고치는 내용은 못 본다.
 - 그래서 한 번도 안 낸 초안은 작성자·`expense.manage`만 본다.
@@ -178,7 +180,7 @@
 - 버린 것: 「어느 회차든 참여했으면 문서 전체」 — 반려 뒤 새 통장 사본으로 지난 담당자가 전체 계좌를 얻는다(B3). 바꾸기 어려운 정도: 쉬움.
 
 ### 4-5. 담당 바꾸기 `reassign` (B8)
-- `expense.manage` 보유자가 지금 차례인 단계(승인 또는 지급)의 actor를 다른 사람으로 바꾼다. 받는 사람: 활성 · 작성자 아님(그 회차 allow_self가 참이면 작성자도 됨, DB 트리거도 확인) · **승인 단계는 그 단계 출처에 맞는 사람(그 역할 보유자·작성자의 지금 팀장·지정된 사람) 또는 `expense.backup_approve` 보유, 지급 단계는 `pay` 보유** [제안: 능력 기준, 쉬움, 설정 설계 §13].
+- `expense.manage` 보유자가 지금 차례인 단계(승인 또는 지급)의 actor를 다른 사람으로 바꾼다. 받는 사람: **`stepQualified`가 참인 사람**(설정 설계 §5-5) — 승인 단계는 활성·작성자 아님 + 원래 출처 자격(그 역할 보유자·제출 당시 팀의 지금 팀장·지정된 사람) 또는 `expense.backup_approve`, 지급 단계는 활성·`pay` 보유·작성자 아님(작성자는 `self_pay_allowed`가 그때 참일 때만). DB 트리거도 같은 조각으로 확인 [제안, 쉬움].
 - `approval_events`에 kind `reassign`, from_actor_id·to_actor_id 한 줄을 INSERT하면 그 INSERT 트리거가 단계의 actor_id를 바꾼다(from이 지금 담당자와 다르면 거부). **actor_id를 바꿀 수 있는 길은 이것뿐**(§3-6). 넘겨받을 수 있는 사람이 아무도 없으면 관리자가 사유를 적고 reject 또는 send_back으로 작성자에게 돌린다(§4-1).
 - FOUNDATION §1-3 「결재선은 제출 때 정해지고 안 바뀜」과의 관계: 단계(순서·종류·역할)는 그대로이고 담당자만 바뀌며, 바뀐 전후가 기록에 남는다. FOUNDATION으로 옮길 때 이 문장을 함께 고친다.
 - 버린 것: 사용자를 비활성으로 바꿀 때 미결 건을 먼저 넘기도록 강제 — 휴가·병가처럼 비활성이 아닌 막힘은 못 푼다. 범위 밖으로 미루기 — 퇴사 한 번에 지급이 멈추고 아무도 못 푼다(실패 5). 바꾸기 어려운 정도: 쉬움.
@@ -194,19 +196,19 @@
 - **받는 분은 한 건에 한 명(곳)** [정함, 사용자 카드 12/25 04:34 KST]. 회사 부담 경품처럼 받는 사람이 N명이어도 대표자나 업체 한 곳에 보낸다. 사람별 송금은 이후 기능(§7-9). 지금은 계좌 이체만이라 계좌 3칸 필수.
 - 3칸(은행·번호·예금주)을 지출결의에 둔다. 초안부터 필수 [제안, 쉬움].
 - **가림 함수 하나**: 목록·결재함·지급 목록·상세는 은행 + `***` + 끝 4자리. 예금주는 가리지 않는다.
-- 전체 번호는 별도 읽기 `revealAccount` 하나로만: `can(view_account)` 통과자만. paid·approved·submitted는 그 회차 제출본, draft·rejected는 지금 고치는 내용(작성자·관리자만 통과).
+- 전체 번호는 별도 읽기 `revealAccount` 하나로만: `can(view_account)`(설정 설계 §3-5) 통과자만. paid·approved·submitted는 그 회차 제출본, draft·rejected의 지금 고치는 내용은 작성자만 통과(지난 회차 계좌는 그 회차를 볼 수 있는 `view_account` 보유자도).
 - 버린 것: DB 암호화 — 키 관리가 배포 설계에 묶여 있어 실제 배포 때(§7-6) 같이 정한다. FOLLOWUPS.
 - 전체 번호 보기 기록: [제안] 이번엔 남기지 않음. 실제 로그인 때 접근 기록 표와 함께.
 
 ### 5-2. 여러 건 한꺼번에 지급 [정함: 범위 / 정책은 제안]
-- **예상 금액 확인(B1)**: 지급 화면이 지급일을 고르면 서버 조회 `payPreview(expenseIds, payDate)`가 건마다 그날 기준 지급액을 **같은 돈 함수(computeTax)**로 셈해, 회차 미리보기와의 차이와 그 근거식을 함께 돌려준다(FOUNDATION §1-6). 지급 행동은 건마다 담당자가 본 **예상 지급액(payable)**을 함께 보낸다. 서버는 지급 트랜잭션 안에서 다시 셈하고, 다르면 그 건은 지급하지 않고 `AMOUNT_CHANGED`로 돌려준다.
+- **예상 금액 확인(B1)**: 지급 화면이 지급일을 고르면 서버 조회 `payPreview(expenseIds, payDate)`가 건마다 그날 기준 지급액을 **같은 돈 함수(computeTax)**로 셈해, 회차 미리보기와의 차이와 그 근거식을 함께 돌려준다(FOUNDATION §1-6). 지급 행동은 건마다 담당자가 본 **예상값 묶음** — 확정될 4칸(vat·withholding·company_borne·payable) 전부 + 지급일 + 회차 + 적용 세금 종류 버전(kind_id·valid_from) — 을 함께 보낸다. 서버는 지급 트랜잭션 안에서 다시 셈하고, **하나라도** 다르면 그 건은 지급하지 않고 `AMOUNT_CHANGED`로 돌려준다(Codex B5: 지급액이 같아도 회사 대납액만 바뀌는 경우).
   - 버린 것: 결과 합계를 나중에 알려 주기 — 이미 송금한 차액은 못 고친다. 승인일 세율로 고정 — 원천징수 기준일 = 지급일 [정함]과 어긋난다. 바꾸기 어려운 정도: 쉬움.
 - **되는 것만 처리**: 건마다 자기 트랜잭션으로 **한 건 지급과 똑같은 `transition(pay)`**를 부른다. 결과는 건마다 성공(지급 id·확정액) 또는 실패(이유 코드), 그리고 **성공 건 합계**. 한 건이 실패해도 나머지는 계속한다.
   - 이유: 15건 중 1건을 다른 사람이 먼저 처리했다고 14건을 다시 고르게 하면 손이 더 간다.
   - 버린 것: 「하나라도 안 되면 전부 멈춤」 — 한 트랜잭션에 묶으면 한 건 잠금 대기에 전체가 묶인다.
   - 예상 밖 오류(DB 끊김 등)는 그 자리에서 멈추고, 그때까지 된 건과 멈춘 지점을 돌려준다.
 - 성공 합계는 선택 합계와 다를 수 있다: 실패한 건이 하나라도 있으면(이미 처리됨·`AMOUNT_CHANGED`·권한 등) 그만큼 빠진다. 성공한 건의 금액은 담당자가 확인한 예상액과 같다.
-- 지급일은 한 번에 하나(같은 날 묶음). 규칙: 그 건 이번 회차 제출일 이상, 오늘+31일 이하 [제안, 쉬움].
+- 지급일은 한 번에 하나(같은 날 묶음). 규칙: 그 건 이번 회차 제출일 이상, **오늘(KST) 이하** [제안, 쉬움, Codex B6]. 미래 날짜는 `payPreview`로 미리 보기만 하고 확정은 그날 한다(세율 새 값은 내일부터라 확정된 지급의 날짜 세율은 이미 시작해 바뀌지 않음, 설정 설계 §9). 지급 예약(날짜를 정해 두고 그날 확정)은 만들지 않는다. 앞 판의 「오늘+31일」은 버린다 — 미래 지급을 확정한 뒤 그날 세율을 바꿀 수 있었다.
 - 지급 목록 합계는 **저장된 값을 더하기만**(세금을 다시 셈하지 않음, 합계 타입은 §6).
 
 ### 5-3. 증빙 [정함: 범위 / 세부는 제안]
@@ -235,11 +237,11 @@
 |---|---|---|---|
 | 7-1 프로젝트·견적 연결 | expenses·expense_rounds에 `project_id`(null 허용) FK 추가. 「진행 프로젝트는 고객 승인 뒤에만」(옛 D-43) 같은 규칙은 `can(submit)`에 한 줄 | 없음(추가만) | 보통 |
 | 7-2 법인카드 | 카드 사용 = 이미 돈이 나간 지출. `pay_method`(`transfer`·`card`) 추가 | ① 결재선 만들기에 지급 방식 분기, 단계 kind에 「카드 대조」 추가 ② 계좌 필수 제약을 transfer일 때만으로 ③ 확정 금액 조회(`amountsOf`)가 카드 거래 표도 읽음 | 보통 |
-| 7-3 손익 | 프로젝트별 비용 = 그 프로젝트 지출결의의 **확정 금액**(payments, 취소 안 된 것) 합. 카드는 카드 대조 표. 합계는 `WonTotal` | 없음 | 쉬움 |
+| 7-3 손익 | 프로젝트별 비용 = 취소 안 된 지급 줄마다 **공급가 + 회사 대납액 + 불공제 부가세** [제안]의 합(`payable`만 더하면 원천징수는 빠지고 대납은 안 잡혀 틀림, Codex 메모). 공제 부가세는 비용이 아니다. 불공제 여부 칸은 아직 없어 [미정] — 손익 기능 때 지출결의에 칸을 더하고, 그 전 건은 공제로 본다. 비목별 집계는 회차의 비목. 카드는 카드 대조 표. 합계는 `WonTotal` | 불공제 칸 추가 | 쉬움 |
 | 7-4 실제 로그인 | 로그인 라이브러리의 사용자 표와 우리 `users`를 `auth_user_id`로 잇는다. 권한은 계속 `users`의 권한 표시·`can()`, 활성 확인은 §4-6 한 곳 | `session.ts` 한 파일 교체 | 보통 |
 | 7-5 담당 넘기기·퇴사 | **이번에 함**(§4-5) | — | — |
 | 7-6 실제 배포 | 증빙 보관소 클라우드 구현, 계좌 암호화 키, DEV_LOGIN 운영에서 막기, 주인 없는 파일 정리 작업 | 보관소 구현 추가 | 쉬움 |
-| 7-7 두 번째 결재 문서(휴가·구매 요청) | approval_steps의 expense_id를 문서 공통 id로 넓힘. 결재 순서는 `approval_routes.document_type`에 `leave`·`purchase`를 더하고 같은 고르기·풀기를 쓴다. 능력은 `leave.create`·`leave.view_all`처럼 문서별 이름공간으로 더한다(설정 설계 §5-1·§13) | 결재 표 FK, 문서 종류별 조건 칸(휴가는 금액 대신 일수) | 보통(§2) |
+| 7-7 두 번째 결재 문서(휴가·구매 요청) | approval_steps의 FK를 (document_type, 문서 id, **회차**)로 넓히고, 문서마다 지출과 같은 불변 회차 표를 둔다(회차 사본·결재 근거가 문서마다 남게). 결재 순서는 `approval_routes.document_type`에 `leave`·`purchase`를 더하고 같은 고르기·풀기를 쓴다. 능력은 `leave.create`·`leave.view_all`·**`leave.backup_approve`**처럼 문서별 이름공간으로 더한다(지출 대체 승인자가 휴가까지 대신 승인하지 않게) | 결재 표 FK, 문서 종류별 조건 칸(휴가는 금액 대신 일수) | 보통(§2) |
 | 7-8 다른 회사 | 회사 이름·역할·결재 순서·세금 종류는 회사 데이터, 관리 화면과 처음 시작은 설정 설계 §11. 한 설치 = 한 회사 | 없음 | — |
 | 7-9 받는 사람별 송금 | 한 건에 받는 분 여러 명. 제출본에 받는 분 줄 표, payments가 줄마다 | 받는 분 칸을 줄 표로 옮김 | 어려움(쌓인 데이터) |
 
@@ -270,7 +272,7 @@
 | R17 | 파일 10개 한도를 지출결의 전체로 셈 (transition.ts:242-243) | 회차별 구성이 없음 | 회차 단위 한도(§5-3) | 화면이 막힘(반려 뒤 교체 불가) |
 | R18 | 지급 목록 합계가 Won 상한을 넘으면 목록 전체가 오류 (queries.ts:49-56, money/types.ts:33-35) | 건별 범위와 합계 범위를 같은 타입으로 | `WonTotal`(§6) | 화면이 죽음 |
 | R19 | 세션이 사용자 존재만 확인, 비활성 확인 없음 (session.ts:11-17) | users에 active가 없음 | §4-6 | 권한이 샘 |
-| R20 | 자기 결재 설정을 행동할 때 읽음 → 제출 뒤 설정이 바뀌면 진행 중 건이 멈춤, 담당 바꾸기 없음 (transition.ts:155, queries.ts:38,44) | 회차에 설정을 박지 않음 | 회차에 allow_self 박기(§3-3) + reassign(§4-5) | 화면이 막힘 |
+| R20 | 자기 결재 설정을 행동할 때 읽음 → 제출 뒤 설정이 바뀌면 진행 중 건이 멈춤, 담당 바꾸기 없음. 같은 예외가 승인과 지급을 함께 면제 (transition.ts:155, queries.ts:38,44, permissions.ts:29,47-58,78-99) | 자기 결재를 설정값으로 둠 | 설정 스위치 없앰·자기 승인 언제나 금지·지급 예외는 지급 때 확인(§4-2) + 행동 때 자격 확인(§4-3) + reassign(§4-5) | 권한이 샘·화면이 막힘 |
 | R21 | 지급이 담당자가 본 금액을 확인하지 않고 그날 값으로 확정 (transition.ts:205-208, pay-many.ts:16) | 지급 요청에 예상 금액이 없음 | 예상 금액 확인(§5-2) | 돈이 틀림 |
 
 - 마이그레이션은 아직 main에 없으므로 **`0000_init` 하나를 다시 만든다**(쌓인 데이터 없음).
@@ -294,8 +296,9 @@
 2. 팀장이자 경영관리인 사람은 두 단계를 모두 누름(§4-2).
 3. 번호는 처음 제출 때 `EX-YY-NNNN`(§3-2).
 4. 여러 건 지급은 되는 것만(§5-2), 증빙 형식·크기(§5-3), 지급일 범위(§5-2).
-5. 역할 단계·대체 승인·지급 대체는 id가 가장 작은 활성 보유자(§4-2), reassign 받는 사람의 능력 조건(§4-5).
+5. 역할 단계·대체 승인·지급 대체는 id가 가장 작은 활성 보유자(§4-2), reassign 받는 사람은 `stepQualified`(§4-5).
 6. payments에 계좌 사본을 두지 않음(§3-4).
+7. 지급일은 오늘 이하, 미래는 미리보기만(§5-2). 손익 비용 = 공급가 + 대납 + 불공제 부가세(§7-3).
 
 FOLLOWUPS 후보: 주인 없는 보관소 파일 정리 작업(§5-3) · 회차에 들어간 개인정보 파일의 관리자 완전 삭제 [미정](§5-3) · 계좌 암호화(§5-1) · 받는 사람별 송금(§7-9).
 
@@ -310,3 +313,4 @@ FOLLOWUPS 후보: 주인 없는 보관소 파일 정리 작업(§5-3) · 회차�
 - **Codex 2회차**(같은 모델·medium): B1~B10 중 8건 해결 확인, 남은 B4(제출본에 제목 빠짐)·B8(넘겨받을 사람이 없을 때) + 새 N1(옛 reassign 기록 재사용)·N2(반려 뒤 금액 표시) 4건 → 모두 반영(§3-3·§4-1·§3-6·§4-5·§6).
 - **Codex 3회차**: B4·N1·N2 해결 확인, B8은 권한표(§4-3)에 관리자 reject가 빠져 남음 → 권한표 고침. 그 뒤 남은 막는 문제 없음(아래 4회차로 확인).
 - **Codex 4회차**: 「막는 문제 없음」(12/25 KST).
+- **설정 설계 Codex 1회차**(gpt-6.3-astra, medium, 2026-12-25): 이 문서에 닿는 것 — B1 자기 승인 언제나 금지·지급 예외 지급 때 확인(§4-1·§4-2) · B3 manage 계좌 제외(§4-3·§4-4·§5-1) · B4 행동 때 자격 확인·일괄 지급 건별(§4-3) · B5 예상값 4칸+지급일+회차+세금 버전(§5-2) · B6 지급일 ≤ 오늘(§5-2·§3-4) · B9 회차에 팀·비목·순서 사본, 단계 출처 분리(§3-1·§3-3) · B10 create·submit에 `expense.create`(§4-1). 메모: 부가세 기준일 문구(§3-4), 손익 비용(§7-3), 다른 문서(§7-7). 상세는 설정 설계 §15.
