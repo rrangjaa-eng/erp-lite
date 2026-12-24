@@ -11,7 +11,7 @@
     "dev": "next dev",
     "build": "next build",
     "test": "vitest run test/unit",
-    "test:db": "vitest run test/db --passWithNoTests",
+    "test:db": "vitest run test/db --no-file-parallelism",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/seed.ts",

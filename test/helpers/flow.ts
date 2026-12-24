@@ -1,0 +1,38 @@
+import type { Db } from "../../db/client";
+import type { expenseInput } from "../../src/flow/input";
+import type { Action } from "../../src/flow/machine";
+import type { Actor } from "../../src/flow/permissions";
+import { createExpense, transition, type TransitionInput } from "../../src/flow/transition";
+import { won } from "../../src/money";
+import type { Clock } from "../../src/time";
+import type { z } from "zod";
+
+export type ExpenseData = z.output<typeof expenseInput>;
+
+export const sample: ExpenseData = {
+  title: "강의료",
+  payeeName: "홍길동",
+  supplyKrw: won(1_000_000),
+  taxRule: "withholding",
+  recipientCount: 1,
+  evidenceDate: "2026-12-01",
+};
+
+/** 지출결의 하나를 만들고, 직전 결과의 version 으로 행동을 이어 간다. */
+export async function draft(db: Db, author: Actor, clock: Clock, data: ExpenseData = sample) {
+  const made = await db.transaction((tx) => createExpense(tx, author, clock, data));
+  const { id } = made;
+  let { version } = made;
+  return {
+    id,
+    get version() {
+      return version;
+    },
+    async run(actor: Actor, action: Action, input: Omit<TransitionInput, "version"> = {}) {
+      const done = await db.transaction((tx) =>
+        transition(tx, id, action, actor, clock, { ...input, version }),
+      );
+      version = done.version;
+    },
+  };
+}
