@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PeopleScreen, Person } from "../../../src/flow/admin-queries";
 import { undoAdmin } from "../actions";
 import { PersonForm, type Saved } from "./person-form";
-import { errorText } from "./view";
+import { errorText, teamAndRoles } from "./view";
 
 const NEW = "new";
 /** tokens.css --dur-toast 와 같은 5초. */
@@ -107,6 +107,7 @@ export function PeopleScreenView(screen: PeopleScreen) {
                 <th className="col-team">팀</th>
                 <th>역할</th>
                 <th className="col-state">상태</th>
+                <th className="col-sub">팀 · 역할</th>
               </tr>
             </thead>
             <tbody>
@@ -140,6 +141,9 @@ export function PeopleScreenView(screen: PeopleScreen) {
                     <span className={p.active ? "state on" : "state"}>
                       {p.active ? "재직" : "비활성"}
                     </span>
+                  </td>
+                  <td className="col-sub" title={teamAndRoles(p.teamName, p.roleNames)}>
+                    {teamAndRoles(p.teamName, p.roleNames)}
                   </td>
                 </tr>
               ))}

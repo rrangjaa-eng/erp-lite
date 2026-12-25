@@ -87,6 +87,11 @@
     text-align: left;
   }
 
+  /* 팀 · 역할을 이은 칸은 폰 카드에서만. */
+  .list .col-sub {
+    display: none;
+  }
+
   .list th:first-child,
   .list td:first-child {
     padding-left: var(--sp-5);
@@ -399,8 +404,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       "name state"
-      "team team"
-      "role role";
+      "sub sub";
     align-items: center;
     gap: var(--sp-1) var(--sp-3);
     margin-bottom: var(--sp-3);
@@ -415,13 +419,17 @@
     font-size: var(--fs-lg);
   }
 
-  .list .col-team {
-    grid-area: team;
+  .list .col-team,
+  .list .col-role {
+    display: none;
   }
 
-  .list .col-role {
-    grid-area: role;
+  .list .col-sub {
+    grid-area: sub;
+    overflow: hidden;
     color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .list .col-state {

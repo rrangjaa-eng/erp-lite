@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorText, previewLines } from "../../app/settings/people/view";
+import { errorText, previewLines, teamAndRoles } from "../../app/settings/people/view";
 
 const empty = {
   gains: [],
@@ -87,5 +87,17 @@ describe("오류 문구", () => {
       "역할과 사람을 관리할 사람이 남지 않아요. 다른 사람에게 먼저 주세요.",
     );
     expect(errorText("FORBIDDEN")).toBe("바꿀 권한이 없어요.");
+  });
+});
+
+describe("폰 카드 둘째 줄", () => {
+  it("팀과 역할을 한 줄로 잇는다", () => {
+    expect(teamAndRoles("경영", ["관리자"])).toBe("경영 · 관리자");
+    expect(teamAndRoles("경영", ["경영관리", "직원"])).toBe("경영 · 경영관리, 직원");
+  });
+
+  it("팀이 비면 역할만, 역할이 없으면 팀만", () => {
+    expect(teamAndRoles("", ["직원"])).toBe("직원");
+    expect(teamAndRoles("경영", [])).toBe("경영");
   });
 });

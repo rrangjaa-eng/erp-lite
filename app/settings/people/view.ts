@@ -54,6 +54,11 @@ export function previewLines(preview: AdminPreview, names: Names): Line[] {
   ];
 }
 
+/** 폰 카드 둘째 줄. 팀이 비면 역할만. */
+export function teamAndRoles(teamName: string, roleNames: readonly string[]): string {
+  return [teamName, roleNames.join(", ")].filter(Boolean).join(" · ");
+}
+
 export function errorText(code: ErrorCode, field?: string): string {
   if (code === "CONFLICT") return "다른 사람이 먼저 바꿨어요. 새로 불러올게요.";
   if (code === "LAST_KEY") return LAST_KEY;
