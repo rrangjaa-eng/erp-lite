@@ -1,14 +1,32 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { currentFrame } from "../src/flow/frame";
+import { visibleMenus } from "./menu";
+import { TopBar } from "./top-bar";
 import "./globals.css";
+import "./frame.css";
 
 export const metadata: Metadata = { title: "지출결의" };
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+// 로그인한 사람마다 다르다. 빌드 때 미리 그리지 않는다.
+export const dynamic = "force-dynamic";
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const frame = await currentFrame();
   return (
     <html lang="ko">
-      <body>{children}</body>
+      <body>
+        <div className="frame">
+          {frame.ok && (
+            <TopBar
+              menus={visibleMenus(frame.data.menus)}
+              me={`${frame.data.userName} · ${frame.data.teamName}`}
+            />
+          )}
+          <main className="frame-main">{children}</main>
+        </div>
+      </body>
     </html>
   );
 }

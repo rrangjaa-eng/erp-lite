@@ -13,17 +13,17 @@ const MENU = [
 export function SettingsNav({ show }: { show: Record<(typeof MENU)[number]["key"], boolean> }) {
   const path = usePathname();
   return (
-    <nav className="menu" aria-label="설정 메뉴">
+    <nav className="side-menu" aria-label="설정 메뉴">
       {MENU.filter((item) => show[item.key]).map(({ key, label, href }) =>
         href === null ? (
-          <span key={key} className="menu-item" aria-disabled="true" title="준비 중이에요">
+          <span key={key} className="side-item" aria-disabled="true" title="준비 중이에요">
             {label}
           </span>
         ) : (
           <Link
             key={key}
             href={href}
-            className="menu-item"
+            className="side-item"
             aria-current={path === href ? "page" : undefined}
           >
             {label}

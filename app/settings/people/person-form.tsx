@@ -17,9 +17,11 @@ type Props = {
   person: Person | null;
   onSaved: (saved: Saved) => void;
   onStale: () => void;
+  /** 폰 시트 닫기. */
+  onClose: () => void;
 };
 
-export function PersonForm({ screen, person, onSaved, onStale }: Props) {
+export function PersonForm({ screen, person, onSaved, onStale, onClose }: Props) {
   const { can, teams, roles, people, defaultRoleIds } = screen;
   const start = {
     name: person?.name ?? "",
@@ -91,61 +93,68 @@ export function PersonForm({ screen, person, onSaved, onStale }: Props) {
 
   return (
     <form className="panel" onSubmit={submit} onKeyDown={onKeyDown} noValidate>
-      <h2>{person ? `${person.name}님` : "새 사람"}</h2>
-
-      <div className="fields">
-        <label className="field">
-          <span>이름</span>
-          <input
-            className="control"
-            value={draft.name}
-            maxLength={50}
-            disabled={!can.people}
-            autoComplete="off"
-            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          />
-        </label>
-        <label className="field">
-          <span>팀</span>
-          <select
-            className="control"
-            value={draft.teamId}
-            disabled={!can.people}
-            onChange={(e) => setDraft({ ...draft, teamId: Number(e.target.value) })}
-          >
-            {teams.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {person && (
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={draft.active}
-              disabled={!can.people}
-              onChange={(e) => setDraft({ ...draft, active: e.target.checked })}
-            />
-            재직 중
-          </label>
-        )}
+      <div className="panel-head">
+        <h2>{person ? `${person.name}님` : "새 사람"}</h2>
+        <button type="button" className="btn close" onClick={onClose}>
+          닫기
+        </button>
       </div>
 
-      <fieldset className="roles" disabled={!can.roles}>
-        <legend>역할</legend>
-        {roles.map((role) => (
-          <label key={role.id} className="control chip">
+      <div className="panel-body">
+        <div className="fields">
+          <label className="field">
+            <span>이름</span>
             <input
-              type="checkbox"
-              checked={draft.roleIds.includes(role.id)}
-              onChange={() => toggleRole(role.id)}
+              className="control"
+              value={draft.name}
+              maxLength={50}
+              disabled={!can.people}
+              autoComplete="off"
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             />
-            {role.name}
           </label>
-        ))}
-      </fieldset>
+          <label className="field">
+            <span>팀</span>
+            <select
+              className="control"
+              value={draft.teamId}
+              disabled={!can.people}
+              onChange={(e) => setDraft({ ...draft, teamId: Number(e.target.value) })}
+            >
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {person && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={draft.active}
+                disabled={!can.people}
+                onChange={(e) => setDraft({ ...draft, active: e.target.checked })}
+              />
+              재직 중
+            </label>
+          )}
+        </div>
+
+        <fieldset className="roles" disabled={!can.roles}>
+          <legend>역할</legend>
+          {roles.map((role) => (
+            <label key={role.id} className="control chip">
+              <input
+                type="checkbox"
+                checked={draft.roleIds.includes(role.id)}
+                onChange={() => toggleRole(role.id)}
+              />
+              {role.name}
+            </label>
+          ))}
+        </fieldset>
+      </div>
 
       <div className="actions">
         <div className="effects" aria-live="polite">
