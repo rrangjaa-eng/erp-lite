@@ -10,7 +10,10 @@ export async function frameData(tx: Tx, actor: Actor) {
   return {
     userName,
     teamName,
-    menus: { settings: Object.values(adminNav(actor)).some(Boolean) },
+    menus: {
+      expenses: actor.caps.has("expense.create"),
+      settings: Object.values(adminNav(actor)).some(Boolean),
+    },
   };
 }
 

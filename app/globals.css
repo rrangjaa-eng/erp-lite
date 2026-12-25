@@ -52,6 +52,8 @@ select {
   min-height: var(--control-h);
   padding: 0 var(--sp-4);
   box-shadow: var(--shadow-1);
+  color: var(--text);
+  text-decoration: none;
   font-weight: var(--fw-bold);
   white-space: nowrap;
   cursor: pointer;

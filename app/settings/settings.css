@@ -208,10 +208,6 @@
   margin-left: auto;
 }
 
-.actions .btn {
-  text-decoration: none;
-}
-
 .side-act {
   display: flex;
   align-items: center;
@@ -236,10 +232,6 @@
 }
 
 .panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
   margin-bottom: var(--sp-3);
 }
 
@@ -460,11 +452,6 @@
       "sub sub";
     align-items: center;
     gap: var(--sp-1) var(--sp-3);
-    margin-bottom: var(--sp-3);
-    padding: var(--sp-3) var(--sp-4);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-1);
   }
 
   .list .col-name {

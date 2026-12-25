@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { currentFrame } from "../src/flow/frame";
 import { visibleMenus } from "./menu";
-import { TopBar } from "./top-bar";
+import { TabBar, TopBar } from "./top-bar";
 import "./globals.css";
 import "./frame.css";
 
@@ -14,17 +14,19 @@ export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const frame = await currentFrame();
+  const menus = frame.ok ? visibleMenus(frame.data.menus) : [];
   return (
     <html lang="ko">
       <body>
         <div className="frame">
           {frame.ok && (
             <TopBar
-              menus={visibleMenus(frame.data.menus)}
+              menus={menus}
               me={`${frame.data.userName} · ${frame.data.teamName}`}
             />
           )}
           <main className="frame-main">{children}</main>
+          <TabBar menus={menus} />
         </div>
       </body>
     </html>
