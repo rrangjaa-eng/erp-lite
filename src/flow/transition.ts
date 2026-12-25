@@ -191,6 +191,8 @@ export async function transition(
 ) {
   // 자격(stepQualified·능력)은 잠근 뒤에 읽고, 커밋까지 관리자 쓰기를 세운다.
   await lockQualifications(tx);
+  // 읽기 전에 지출결의 줄을 잡는다. 읽는 사이에 다른 결정이 확정되면 옛 version 과 새 판정이 섞인다.
+  await tx.execute(sql`select lock_expense_records(${expenseId}::int)`);
   const { actor, expense: e, round, state, facts } = await loadExpense(
     tx,
     who,

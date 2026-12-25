@@ -1,5 +1,7 @@
-import { eq } from "drizzle-orm";
+import { eq, type SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { Tx } from "../../db/client";
 import { approvalEvents, approvalSteps, expenses, taxKindVersions, teams } from "../../db/schema";
 import { loadActor } from "../../src/flow/access";
 import type { Actor } from "../../src/flow/permissions";
@@ -133,6 +135,49 @@ describe("동시 처리", () => {
       reason: { code: "CONFLICT" },
     });
   };
+
+  it("읽는 사이에 다른 승인이 확정돼도 뒤의 것은 CONFLICT", async () => {
+    const e = await make();
+    await e.run(u.member, "submit");
+    const approve = (tx: Tx) =>
+      transition(tx, e.id, "approve", u.lead, clock, { version: e.version });
+    let release = () => {};
+    let held = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const firstHeld = new Promise<void>((resolve) => (held = resolve));
+    const first = other.db.transaction(async (tx) => {
+      await approve(tx);
+      held();
+      await gate;
+    });
+    await firstHeld;
+    // 뒤의 것이 지출결의를 읽은 뒤 판정하기 직전에 앞의 것을 확정시킨다.
+    const second = t.db.transaction((tx) => {
+      const execute = async (query: SQL) => {
+        if (new PgDialect().sqlToQuery(query).sql.includes("may_decide")) {
+          release();
+          await first;
+        }
+        return tx.execute(query);
+      };
+      return approve(Object.assign(Object.create(tx), { execute }) as Tx);
+    });
+    const outcome = second.then(
+      () => "OK",
+      (error: { code: string }) => error.code,
+    );
+    // 읽기 전에 줄 잠금에서 기다리면, 기다리는 것을 보고 앞의 것을 확정시킨다.
+    let done = false;
+    void outcome.then(() => (done = true));
+    while (!done) {
+      const waiting = await t.sql`select 1 from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'`;
+      if (waiting.length > 0) break;
+    }
+    release();
+    await first;
+    expect(await outcome).toBe("CONFLICT");
+  });
 
   it("동시에 승인하면 하나만 성공", async () => {
     const e = await make();
