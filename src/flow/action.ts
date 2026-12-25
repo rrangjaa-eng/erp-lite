@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getDb, type Db, type Tx } from "../../db/client";
 import { systemClock, type Clock } from "../time";
-import { result } from "./errors";
+import { AppError, result } from "./errors";
 import { attachEvidence, commit, readEvidence } from "./evidence";
 import * as input from "./input";
 import type { Action } from "./machine";
@@ -13,16 +13,23 @@ import { createExpense, transition, type TransitionInput } from "./transition";
 
 export type { Result } from "./errors";
 
-/** 서버 행동의 공통 순서: 입력 파싱 → 로그인 사용자 → fn. */
+/**
+ * 서버 행동의 공통 순서: 입력 파싱 → 로그인 사용자 → 능력 → fn.
+ * allowed 를 주면 대상을 읽기 전에 걸러, 능력 없는 사람은 대상이 무엇이든 같은 FORBIDDEN 이다.
+ * 무엇을 바꿀 수 있는지는 쓰는 쪽이 잠금 뒤에 다시 판정한다.
+ */
 export function request<S extends z.ZodType, T>(
   schema: S,
   fn: (db: Db, actor: Actor, clock: Clock, data: z.output<S>) => Promise<T>,
+  allowed: (actor: Actor) => boolean = () => true,
 ) {
   return (raw: unknown) =>
     result(async () => {
       const data = input.parseInput(schema, raw);
       const db = getDb();
-      return fn(db, await currentActor(db), systemClock, data);
+      const actor = await currentActor(db);
+      if (!allowed(actor)) throw new AppError("FORBIDDEN");
+      return fn(db, actor, systemClock, data);
     });
 }
 

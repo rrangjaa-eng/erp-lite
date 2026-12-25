@@ -30,15 +30,15 @@ export function decideRequest(
 ): Promise<Decided> {
   return db.transaction(async (tx) => {
     await lockAdmin(tx);
+    // 요청을 읽기 전에 능력부터: 없으면 요청이 있든 없든 같은 FORBIDDEN.
+    const caps = await capabilitiesOf(tx, actor.id);
+    if (!caps.has("settings.roles")) throw new AppError("FORBIDDEN");
     const [request] = await tx
       .select()
       .from(adminChangeRequests)
       .where(eq(adminChangeRequests.id, requestId));
     if (!request) throw new AppError("NOT_FOUND");
-    const caps = await capabilitiesOf(tx, actor.id);
-    if (!caps.has("settings.roles") || request.requestedBy === actor.id) {
-      throw new AppError("FORBIDDEN");
-    }
+    if (request.requestedBy === actor.id) throw new AppError("FORBIDDEN");
     if (request.status !== "pending") throw new AppError("INVALID_STATE");
 
     const change = request.change as AdminChange;

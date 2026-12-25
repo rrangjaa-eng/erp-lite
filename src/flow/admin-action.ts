@@ -8,8 +8,10 @@ import { request } from "./action";
 import { previewAdminChange, adminWrite, revertAdminEvent } from "./admin";
 import type { AdminChange } from "./admin-apply";
 import { adminNav, peopleScreen } from "./admin-queries";
+import { canViewAdmin } from "./capabilities";
 import { AppError, result } from "./errors";
 import * as input from "./input";
+import type { Actor } from "./permissions";
 import { currentActor } from "./session";
 
 export type { AdminPreview, AdminResult } from "./admin";
@@ -38,18 +40,32 @@ async function personChange(
   return rolesChanged ? { kind: "grant", userId, version, roleIds } : null;
 }
 
-export const savePersonAction = request(input.personInput, async (db, actor, clock, data) => {
-  const change = await personChange(db, data);
-  return change ? adminWrite(db, actor, change, clock) : { status: "unchanged" as const };
-});
+/** 「사람」 화면을 보는 사람. */
+const seesPeople = (actor: Actor) => adminNav(actor).people;
 
-export const previewPersonAction = request(input.personInput, async (db, actor, _clock, data) => {
-  const change = await personChange(db, data);
-  return change ? previewAdminChange(db, actor, change) : null;
-});
+export const savePersonAction = request(
+  input.personInput,
+  async (db, actor, clock, data) => {
+    const change = await personChange(db, data);
+    return change ? adminWrite(db, actor, change, clock) : { status: "unchanged" as const };
+  },
+  seesPeople,
+);
 
-export const undoAdminAction = request(input.undoInput, (db, actor, clock, data) =>
-  revertAdminEvent(db, actor, data.eventId, clock),
+export const previewPersonAction = request(
+  input.personInput,
+  async (db, actor, _clock, data) => {
+    const change = await personChange(db, data);
+    return change ? previewAdminChange(db, actor, change) : null;
+  },
+  seesPeople,
+);
+
+/** 되돌리기는 「바꾼 기록」을 보는 사람만 기록을 찾아본다. */
+export const undoAdminAction = request(
+  input.undoInput,
+  (db, actor, clock, data) => revertAdminEvent(db, actor, data.eventId, clock),
+  (actor) => canViewAdmin(actor.caps),
 );
 
 /** 설정 틀의 메뉴. */

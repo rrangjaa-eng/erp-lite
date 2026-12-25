@@ -157,3 +157,7 @@ it("혼자 남는 변경은 빠지는 사람 본인이 승인할 수 있다", as
   const [row] = await t.db.select().from(users).where(eq(users.id, ids.user("인사팀장")));
   expect(row!.active).toBe(false);
 });
+
+it("권한 없는 사람은 없는 요청도 FORBIDDEN", async () => {
+  await expect(decide("G", "approve", clock, 999_999)).rejects.toMatchObject({ code: "FORBIDDEN" });
+});

@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminEvents, roles, settings, userRoles, users } from "../../db/schema";
 import { buildCompany, type Ids } from "../helpers/build-company";
+import { fixedClock } from "../helpers/clock";
 import { DATABASE_URL, openTestDb } from "../helpers/db";
 
 const jar = new Map<string, string>();
@@ -166,5 +167,42 @@ describe("새 사람", () => {
     });
     const [made] = await t.db.select().from(users).where(eq(users.name, "새사람"));
     expect(done).toMatchObject({ ok: true, data: { status: "saved", target: `user:${made!.id}` } });
+  });
+});
+
+describe("권한 없는 사람에게는 대상에 따라 다른 답을 주지 않는다", () => {
+  const forbidden = { ok: false, code: "FORBIDDEN" };
+
+  it.each(["savePersonAction", "previewPersonAction"] as const)(
+    "%s: 없는 사람·틀린 version·틀린 값·같은 값 모두 FORBIDDEN",
+    async (action) => {
+      const a = await load();
+      login("B");
+      const same = await form("C");
+      for (const probe of [
+        { ...same, userId: 999_999_999 },
+        { ...same, version: same.version + 1 },
+        { ...same, version: undefined },
+        { ...same, name: "추측" },
+        same,
+      ]) {
+        expect(await a[action](probe)).toEqual(forbidden);
+      }
+    },
+  );
+
+  it("되돌리기: 없는 기록·설치 기록·사람 기록 모두 FORBIDDEN", async () => {
+    const a = await load();
+    login("A");
+    const saved = await a.savePersonAction(await form("C", { name: "씨" }));
+    if (!saved.ok || saved.data.status !== "saved") throw new Error("저장돼야 해요");
+    const [setup] = await t.db
+      .insert(adminEvents)
+      .values({ at: fixedClock("2026-12-24T03:00:00Z").now(), kind: "setup", target: "company" })
+      .returning();
+    login("B");
+    for (const eventId of [999_999_999, setup!.id, saved.data.eventId]) {
+      expect(await a.undoAdminAction({ eventId })).toEqual(forbidden);
+    }
   });
 });
