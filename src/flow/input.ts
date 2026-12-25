@@ -5,10 +5,9 @@ import {
   LIST_ROW_LIMIT,
   MAX_RECIPIENTS,
   MAX_WON,
-  PAY_DATE_MAX_AHEAD_DAYS,
 } from "../limits";
 import { won } from "../money/types";
-import { addDays, kstDate, todayKst, type Clock } from "../time";
+import { kstDate, todayKst, type Clock } from "../time";
 import { AppError } from "./errors";
 
 /** 정수 또는 숫자만 있는 글자. 빈 값·콤마·지수 표기는 받지 않는다. */
@@ -73,14 +72,13 @@ export function parseInput<S extends z.ZodType>(schema: S, raw: unknown): z.outp
   return parsed.data;
 }
 
-/** 지급일: 마지막 제출일(KST) 이상, 오늘(KST)+31일 이하. */
+/** 지급일: 마지막 제출일(KST) 이상, 오늘(KST) 이하(D-018). */
 export function assertPayDate(
   payDate: string | undefined,
   submittedAt: Date,
   clock: Clock,
 ): asserts payDate is string {
-  const latest = addDays(todayKst(clock), PAY_DATE_MAX_AHEAD_DAYS);
-  if (!payDate || payDate < kstDate(submittedAt) || payDate > latest) {
+  if (!payDate || payDate < kstDate(submittedAt) || payDate > todayKst(clock)) {
     throw new AppError("INVALID_INPUT", "payDate");
   }
 }

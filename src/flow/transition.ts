@@ -214,6 +214,8 @@ export async function transition(
       const submitted = round!;
       assertPayDate(payDate, submitted.submittedAt, clock);
       const { tax, inputs } = await taxFor(tx, submitted, payDate);
+      // 아직 시작하지 않은 세율은 바뀔 수 있어 확정에 쓰지 않는다(지출 §5-2). 미래는 미리보기만.
+      if (inputs.rateDate > today) throw new AppError("TAX_DATE_IN_FUTURE");
       write = async () => {
         const [paid] = await tx
           .insert(payments)

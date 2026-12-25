@@ -101,9 +101,9 @@ describe("계좌", () => {
 });
 
 describe("지급일", () => {
-  it("제출일보다 앞서거나 31일 넘게 뒤면 거부하고 아무것도 안 바뀐다", async () => {
+  it("제출일보다 앞서거나 오늘보다 뒤면 거부하고 아무것도 안 바뀐다", async () => {
     const e = await approved();
-    for (const payDate of ["2026-12-23", "2027-01-25"]) {
+    for (const payDate of ["2026-12-23", "2026-12-25"]) {
       await expect(e.run(u.officer, "pay", { payDate })).rejects.toMatchObject({
         code: "INVALID_INPUT",
         field: "payDate",
@@ -113,8 +113,8 @@ describe("지급일", () => {
       field: "payDate",
     });
     expect((await detail(e.id)).status).toBe("approved");
-    await e.run(u.officer, "pay", { payDate: "2027-01-24" });
-    expect((await detail(e.id)).payments[0]?.payDate).toBe("2027-01-24");
+    await e.run(u.officer, "pay", { payDate: "2026-12-24" });
+    expect((await detail(e.id)).payments[0]?.payDate).toBe("2026-12-24");
   });
 });
 
@@ -152,8 +152,13 @@ describe("지급 대상", () => {
 });
 
 describe("여러 건 지급", () => {
-  const many = (actor: Actor, items: { id: number; version: number }[], payDate: string) =>
-    payMany(t.db, actor, clock, {
+  const many = (
+    actor: Actor,
+    items: { id: number; version: number }[],
+    payDate: string,
+    now = clock,
+  ) =>
+    payMany(t.db, actor, now, {
       items: items.map((e) => ({ expenseId: e.id, version: e.version })),
       payDate,
     });
@@ -193,7 +198,7 @@ describe("여러 건 지급", () => {
       params: { rate: 880, unit: 10, mode: "floor", minimum: 0 },
     });
     const e = await approved();
-    await many(u.officer, [e], "2027-01-01");
+    await many(u.officer, [e], "2027-01-01", fixedClock("2026-12-31T15:00:00Z"));
     expect((await detail(e.id)).payments[0]).toMatchObject({
       withholding: 88_000,
       payable: 912_000,

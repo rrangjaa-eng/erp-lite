@@ -36,11 +36,11 @@ describe("지급일", () => {
   const today = fixedClock("2026-12-23T15:00:00Z");
   const check = (payDate: string) => () => assertPayDate(payDate, submittedAt, today);
 
-  it.each(["2026-12-20", "2026-12-24", "2027-01-24"])("%s 는 통과", (payDate) => {
+  it.each(["2026-12-20", "2026-12-24"])("%s 는 통과", (payDate) => {
     expect(check(payDate)).not.toThrow();
   });
 
-  it.each(["2026-12-19", "2027-01-25"])("%s 는 지급일 오류", (payDate) => {
+  it.each(["2026-12-19", "2026-12-25"])("%s 는 지급일 오류", (payDate) => {
     expect(check(payDate)).toThrow("INVALID_INPUT (payDate)");
   });
 
