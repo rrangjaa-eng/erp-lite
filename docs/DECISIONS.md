@@ -30,3 +30,4 @@
 - D-028 (2026-12-25) 본인 처리는 회사가 스위치를 켰고 맡을 다른 사람이 없을 때만. 낼 때 정하고 행동할 때 다시 확인하며 DB 트리거도 지킨다.
 - D-029 (2026-12-25) 처음 설치·잠김 복구는 `pnpm admin:install`·`admin:recover`(서버의 `INSTALL_SECRET`을 입력으로 확인). 처음 틀은 `src/flow/starter.ts`.
 - D-030 (2026-12-25) 화면 값의 정본은 `docs/design/tokens.css`, 규칙은 `docs/design/SYSTEM.md`. 글꼴 파일 위치는 `app/globals.css`의 `@font-face` 한 곳(`/fonts/PretendardVariable.woff2`). 글꼴 파일을 저장소에 넣을지는 사용자 결정 대기.
+- D-031 (2026-12-25) 최상위 메뉴는 `app/menu.ts` 목록 하나. 폰 아래 탭은 열 수 있는 최상위 메뉴가 2개 이상일 때만 둔다. 지금은 1개라 탭도 위 메뉴 알약도 숨기고, 두 번째 메뉴를 만드는 PR에서 탭을 붙인다.
