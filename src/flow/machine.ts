@@ -87,3 +87,6 @@ export function approvalState<S extends Step>(
     undo: undoStep && last ? { seq: undoStep.seq, actorId: last.actorId } : null,
   };
 }
+
+/** 결재나 지급이 남은 상태. */
+export const IN_FLIGHT = ["submitted", "approved"] as const satisfies readonly ExpenseStatus[];

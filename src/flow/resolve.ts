@@ -1,9 +1,11 @@
 /** 결재 순서를 사람으로 풀기(설정 §5-4·§7). 후보는 qualify 의 SQL 조각으로만 찾는다. */
-import { sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notExists, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "../../db/client";
-import { users } from "../../db/schema";
+import { approvalEvents, approvalSteps, expenses, teams, users } from "../../db/schema";
 import { capabilitiesOf, userIdsWhere } from "./access";
-import { qualifiesForSource, selfSwitchOn } from "./qualify";
+import { IN_FLIGHT } from "./machine";
+import { jsonb, qualifiesForSource, selfSwitchOn, stepQualified, stepSourceHolds } from "./qualify";
+import { loadRoutes } from "./routes";
 import type { AssigneeKind, RouteDef, SourceKind, StepDef } from "./route-types";
 
 export type ResolvedStep = {
@@ -125,4 +127,83 @@ export async function resolveRoute(
   }
 
   return { ok: true, steps, self };
+}
+
+/** 진행 중 회차에서 아직 처리하지 않은 단계와, 지금 담당자가 처리할 수 있는지. */
+export function pendingSteps(tx: Tx, where?: SQL) {
+  const approved = tx
+    .select({ one: sql`1` })
+    .from(approvalEvents)
+    .where(and(eq(approvalEvents.stepId, approvalSteps.id), eq(approvalEvents.kind, "approved")));
+  return tx
+    .select({
+      stepId: approvalSteps.id,
+      expenseId: expenses.id,
+      seq: approvalSteps.seq,
+      actorId: sql<number>`${approvalSteps.actorId}`.mapWith(Number),
+      actorActive: users.active,
+      qualified: stepQualified(approvalSteps, expenses, sql`${approvalSteps.actorId}`),
+      snapshot: expenses.routeSnapshot,
+    })
+    .from(approvalSteps)
+    .innerJoin(expenses, eq(expenses.id, approvalSteps.expenseId))
+    .innerJoin(users, eq(users.id, approvalSteps.actorId))
+    .where(
+      and(
+        inArray(expenses.status, [...IN_FLIGHT]),
+        eq(approvalSteps.round, expenses.round),
+        notExists(approved),
+        where,
+      ),
+    )
+    .orderBy(asc(expenses.id), asc(approvalSteps.seq));
+}
+
+/** 그 사람 팀의 건이 고를 수 있는 순서인가(팀 조건). */
+export const routeOpenTo = (route: RouteDef, teamId: number) =>
+  route.teamIds.length === 0 || route.teamIds.includes(teamId);
+
+/**
+ * 그 사람의 승인 자격 집합(설정 §3-4). 두 사람 규칙은 변경 전·후의 이 집합을 비교한다.
+ * - `<순서>:<버전>:<번호>:<팀|*>` 그 출처에 설 수 있음
+ * - `self:<순서>:<버전>:approve|pay` 자기 건을 본인 처리하게 됨
+ * - `step:<id>` 진행 중 건의 자기 단계를 지금 처리할 수 있음
+ */
+export async function eligibleStepsOf(tx: Tx, actorId: number): Promise<Set<string>> {
+  const found = new Set<string>();
+  const live = await loadRoutes(tx, "expense");
+  const inFlight = await tx
+    .select({ snapshot: expenses.routeSnapshot })
+    .from(expenses)
+    .where(inArray(expenses.status, [...IN_FLIGHT]));
+  const snapshots = inFlight.map((r) => r.snapshot).filter((s) => s !== null);
+
+  const actor = sql`${actorId}::int`;
+  const rows = await tx.execute<{ key: string }>(sql`
+    select concat_ws(':', r.route ->> 'id', r.route ->> 'version', s.step ->> 'seq',
+      coalesce(el_t.id::text, '*')) as key
+    from jsonb_array_elements(${jsonb([...live, ...snapshots])}) r(route)
+    cross join lateral jsonb_array_elements(r.route -> 'steps') s(step)
+    left join ${teams} el_t on s.step ->> 'kind' = 'team_lead'
+    where ${stepSourceHolds(actor, sql`s.step`, sql`el_t.id`)}`);
+  for (const row of rows) found.add(row.key);
+
+  const [me] = await tx
+    .select({ teamId: users.teamId })
+    .from(users)
+    .where(and(eq(users.id, actorId), eq(users.active, true)));
+  if (me) {
+    const selfHandling = await readSelfHandling(tx);
+    for (const route of live.filter((r) => routeOpenTo(r, me.teamId))) {
+      const resolved = await resolveRoute(tx, route, { id: actorId, ...me }, selfHandling);
+      if (!resolved.ok) continue;
+      if (resolved.self.approve) found.add(`self:${route.id}:${route.version}:approve`);
+      if (resolved.self.pay) found.add(`self:${route.id}:${route.version}:pay`);
+    }
+  }
+
+  for (const step of await pendingSteps(tx, eq(approvalSteps.actorId, actorId))) {
+    if (step.qualified) found.add(`step:${step.stepId}`);
+  }
+  return found;
 }
