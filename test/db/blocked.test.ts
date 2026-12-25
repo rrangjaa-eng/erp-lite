@@ -5,9 +5,15 @@ import {
   approvalRoutes,
   routeSteps,
   userRoles,
+  roleCapabilities,
+  roles,
+  users,
 } from "../../db/schema";
 import { blockedList, submittability } from "../../src/flow/blocked";
 import { eligibleStepsOf } from "../../src/flow/resolve";
+import { loadActor } from "../../src/flow/access";
+import { transition } from "../../src/flow/transition";
+import { expectedFor } from "../helpers/flow";
 import { teams } from "../../db/schema";
 import { eq } from "drizzle-orm";
 import { addDays } from "../../src/time";
@@ -222,6 +228,72 @@ describe("ⓔ·ⓕ", () => {
       { eventId: events[1]!.id, at: daysAgo(1).toISOString(), kind: "company" },
     ]);
     expect(f.switch).toEqual({ enabled: true, by: z, at: daysAgo(1).toISOString() });
+  });
+});
+
+/** 대체 승인만 맡는 사람(지급은 못 해 Z 가 본인 지급을 한다). */
+async function backupOnly() {
+  const [user] = await t.db
+    .insert(users)
+    .values({ name: "Y", teamId: ids.team("전체") })
+    .returning();
+  const [role] = await t.db.insert(roles).values({ name: "대체만" }).returning();
+  await t.db
+    .insert(roleCapabilities)
+    .values({ roleId: role!.id, capability: "expense.backup_approve" });
+  await t.db.insert(userRoles).values({ userId: user!.id, roleId: role!.id });
+  return user!.id;
+}
+
+describe("최근 본인 처리", () => {
+  /** Z 가 본인 지급까지 맡는 건. approver 를 주면 승인은 그 사람이 한다. */
+  async function own(approver?: () => Promise<number>) {
+    await build("c4");
+    await setSelfHandling(t.db, true);
+    const z = ids.user("Z");
+    const y = approver ? await approver() : z;
+    const made = await insertSubmitted(t.db, {
+      authorId: z,
+      teamId: ids.team("전체"),
+      at,
+      selfHandling: true,
+      steps: [
+        { actorId: y, source: approver ? "backup" : "self" },
+        { actorId: z, source: "self", isPay: true },
+      ],
+    });
+    await approveStep(t.db, made.stepIds[0]!, y, at);
+    const actor = await t.db.transaction((tx) => loadActor(tx, z));
+    const expected = await expectedFor(t.db, made.expenseId, "2026-12-24");
+    let version = 1;
+    const run = async (action: "pay" | "cancel_payment" | "cancel_approval") => {
+      ({ version } = await t.db.transaction((tx) =>
+        transition(tx, made.expenseId, action, actor, clock, {
+          version,
+          payDate: "2026-12-24",
+          expected,
+          reason: "정정",
+        }),
+      ));
+    };
+    const recent = async () => (await blocked()).f.recentSelf.map((s) => s.expenseId);
+    return { ...made, run, recent };
+  }
+
+  it("승인했다가 취소한 본인 승인은 안 나온다", async () => {
+    const e = await own();
+    expect(await e.recent()).toEqual([e.expenseId]);
+    await e.run("cancel_approval");
+    expect(await e.recent()).toEqual([]);
+  });
+
+  it("본인 지급을 취소하면 빠진다", async () => {
+    const e = await own(backupOnly);
+    expect(await e.recent()).toEqual([]);
+    await e.run("pay");
+    expect(await e.recent()).toEqual([e.expenseId]);
+    await e.run("cancel_payment");
+    expect(await e.recent()).toEqual([]);
   });
 });
 

@@ -15,7 +15,7 @@ const facts = (over: Partial<Facts> = {}): Facts => ({
   current: { stepId: 1, actorId: lead.id, qualified: true },
   payStep: null,
   mayPay: false,
-  approvedInRound: false,
+  anyApprovalRecord: false,
   manages: false,
   mayApprove: false,
   mayReject: false,
@@ -52,7 +52,7 @@ describe("can()", () => {
 
   it("한 번이라도 낸 초안은 지우지 않고, 승인이 있으면 회수할 수 없다", () => {
     expect(can(author, "delete", facts())).toBe("HAS_HISTORY");
-    expect(can(author, "withdraw", facts({ approvedInRound: true }))).toBe("ALREADY_APPROVED");
+    expect(can(author, "withdraw", facts({ anyApprovalRecord: true }))).toBe("ALREADY_APPROVED");
   });
 
   // 누가 할 수 있는지의 규칙은 SQL 함수(0001_guards)에 있다(test/db). 여기서는 답을 그대로 따르는지만.

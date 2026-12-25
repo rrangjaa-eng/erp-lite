@@ -1,5 +1,5 @@
 /** 낼 수 없는 사람과 「결재가 막힌 곳」(설정 §6-3·§6-4). 저장하지 않고 매번 표에서 만든다. */
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { Tx } from "../../db/client";
 import {
   adminChangeRequests,
@@ -148,7 +148,7 @@ async function soleHolders(tx: Tx) {
 
 const RECENT_DAYS = 30;
 
-/** 최근 30일에 본인이 승인·지급했거나 지급 담당으로 돌려보낸 건. */
+/** 최근 30일에 본인이 승인·지급했거나 지급 담당으로 돌려보낸 건. 취소한 승인·지급은 빼고 본다. */
 async function recentSelfHandled(tx: Tx, isRecent: (at: Date) => boolean) {
   const decided = await tx
     .select({ expenseId: expenses.id, at: approvalEvents.at })
@@ -157,8 +157,16 @@ async function recentSelfHandled(tx: Tx, isRecent: (at: Date) => boolean) {
     .innerJoin(expenses, eq(expenses.id, approvalSteps.expenseId))
     .where(
       and(
-        inArray(approvalEvents.kind, ["approved", "sent_back"]),
         eq(approvalEvents.actorId, expenses.authorId),
+        or(
+          eq(approvalEvents.kind, "sent_back"),
+          // 끝난 승인만: 정의는 approval_step_completed 하나다.
+          and(
+            eq(approvalEvents.kind, "approved"),
+            sql`approval_step_completed(${approvalSteps.id})`,
+            eq(approvalSteps.approvedBy, expenses.authorId),
+          ),
+        ),
       ),
     );
   const paid = await tx

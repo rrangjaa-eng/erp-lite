@@ -20,7 +20,7 @@ export type Facts = {
   payStep: Turn | null;
   /** may_pay: 이번 회차를 지금 지급할 수 있다 */
   mayPay: boolean;
-  approvedInRound: boolean;
+  anyApprovalRecord: boolean;
   // 아래는 DB 트리거와 같은 SQL 함수의 답이다(0001_guards). TS 에서 다시 판정하지 않는다.
   /** manages_expense: 작성자 아닌 expense.manage */
   manages: boolean;
@@ -65,7 +65,7 @@ export function can(actor: Actor, action: Action | "view_account", f: Facts): Er
       // 결재 줄과 기록은 지우지 않으므로, 낸 적 있는 초안은 남는다.
       return only(isAuthor) ?? (f.round > 0 ? "HAS_HISTORY" : null);
     case "withdraw":
-      return only(isAuthor) ?? (f.approvedInRound ? "ALREADY_APPROVED" : null);
+      return only(isAuthor) ?? (f.anyApprovalRecord ? "ALREADY_APPROVED" : null);
     case "approve":
       return f.mayApprove ? null : refusal(actor, f.current);
     case "reject":

@@ -149,7 +149,7 @@ export async function loadExpense(tx: Tx, who: Actor, expenseId: number) {
     round: expense.round,
     current: turn(state.current),
     payStep: turn(state.payStep),
-    approvedInRound: state.approvedInRound,
+    anyApprovalRecord: state.anyApprovalRecord,
     ...allowed!,
   };
   const round = rounds.find((r) => r.round === expense.round);

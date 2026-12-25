@@ -93,7 +93,8 @@ export function approvalState<S extends Step>(
   return {
     current,
     payStep,
-    approvedInRound: events.some((e) => e.kind === "approved"),
+    // D-008: 취소한 승인도 센다(그 회차는 회수할 수 없다). 「끝난 승인」과는 다른 정의다.
+    anyApprovalRecord: events.some((e) => e.kind === "approved"),
     undo,
   };
 }

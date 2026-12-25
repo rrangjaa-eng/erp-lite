@@ -61,7 +61,7 @@ describe("결재 진행 상황", () => {
     expect(approvalState({ status: "submitted", currentSeq: 1 }, steps, [])).toEqual({
       current: steps[0],
       payStep: null,
-      approvedInRound: false,
+      anyApprovalRecord: false,
       undo: null,
     });
   });
@@ -69,7 +69,7 @@ describe("결재 진행 상황", () => {
   it("다음 차례가 손대기 전까지 직전 승인만 되돌릴 수 있다", () => {
     const line = approvedSteps(1);
     const s = approvalState({ status: "submitted", currentSeq: 2 }, line, [approved(11)]);
-    expect(s.approvedInRound).toBe(true);
+    expect(s.anyApprovalRecord).toBe(true);
     expect(s.undo).toEqual(line[0]);
   });
 
@@ -95,7 +95,7 @@ describe("결재 진행 상황", () => {
       approved(11),
       { stepId: 11, kind: "cancelled" },
     ]);
-    expect(s.approvedInRound).toBe(true);
+    expect(s.anyApprovalRecord).toBe(true);
     expect(s.undo).toBeNull();
   });
 });
