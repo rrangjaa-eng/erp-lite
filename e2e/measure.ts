@@ -43,10 +43,20 @@ function measure(page: Page) {
     probe.remove();
     const buttons = [...document.querySelectorAll("button, a.btn")].filter((el) => shown(el) && hit(el));
 
+    // 버튼 모양 링크에 브라우저의 링크 밑줄·파랑이 남지 않는다.
+    const linkLook = [...document.querySelectorAll("a.btn")]
+      .filter(shown)
+      .filter((el) => {
+        const style = getComputedStyle(el);
+        return style.textDecorationLine !== "none" || style.color === "rgb(0, 0, 238)";
+      })
+      .map(name);
+
     return {
       overflow,
       clipped,
       covered,
+      linkLook,
       primary: buttons.filter((el) => el.classList.contains("btn-primary")).map(name),
       yellow: buttons.filter((el) => getComputedStyle(el).backgroundColor === yellow).map(name),
     };
@@ -56,15 +66,21 @@ function measure(page: Page) {
 /** 넘침·잘림·가림이 없고 주 버튼은 하나. 노랑 버튼은 주 버튼뿐이다. */
 export async function expectClean(page: Page) {
   const found = await measure(page);
-  expect(found).toMatchObject({ overflow: [], clipped: [], covered: [] });
+  expect(found).toMatchObject({ overflow: [], clipped: [], covered: [], linkLook: [] });
   expect(found.primary).toHaveLength(1);
   expect(found.yellow.filter((button) => !found.primary.includes(button))).toEqual([]);
   return found;
 }
 
-/** 시드의 관리자로 들어가 화면을 열고 글꼴까지 기다린다. */
-export async function openSettings(page: Page, baseURL: string, path: string, heading: string) {
-  await page.context().addCookies([{ name: "dev_user_id", value: "1", url: baseURL }]);
+/** 시드의 그 사람(기본은 관리자)으로 들어가 화면을 열고 글꼴까지 기다린다. */
+export async function openScreen(
+  page: Page,
+  baseURL: string,
+  path: string,
+  heading: string,
+  userId = 1,
+) {
+  await page.context().addCookies([{ name: "dev_user_id", value: String(userId), url: baseURL }]);
   await page.goto(path, { waitUntil: "networkidle" });
   await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);

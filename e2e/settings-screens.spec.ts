@@ -1,11 +1,11 @@
 /** 「팀·팀장」과 「결재가 막힌 곳」. 저장하지 않고 적은 상태까지만 본다(시험끼리 같은 DB). */
 import { expect, test } from "@playwright/test";
-import { atWidth, clickUntil, expectClean, openSettings, WIDTHS } from "./measure";
+import { atWidth, clickUntil, expectClean, openScreen, WIDTHS } from "./measure";
 
 for (const width of WIDTHS) {
   test(`팀·팀장 화면 ${width}px`, async ({ page, baseURL }) => {
     await atWidth(page, width);
-    await openSettings(page, baseURL!, "/settings/teams", "팀·팀장");
+    await openScreen(page, baseURL!, "/settings/teams", "팀·팀장");
     await expectClean(page);
 
     await clickUntil(page, "디자인", "디자인");
@@ -18,7 +18,7 @@ for (const width of WIDTHS) {
 
   test(`결재가 막힌 곳 ${width}px`, async ({ page, baseURL }) => {
     await atWidth(page, width);
-    await openSettings(page, baseURL!, "/settings/blocked", "결재가 막힌 곳");
+    await openScreen(page, baseURL!, "/settings/blocked", "결재가 막힌 곳");
     await expect(page.getByText(/님이 \d+월 \d+일에 켰어요/)).toBeVisible();
     for (const tag of ["낼 수 없음", "넘겨야 함", "승인 요청"]) {
       await expect(page.locator(".list").getByText(tag, { exact: true })).toBeVisible();
@@ -48,7 +48,7 @@ for (const width of WIDTHS) {
 // 요청이 DB 에 남으므로 이 파일의 마지막에 둔다.
 test("승인 요청을 보낸 칸은 저장돼 있는 값으로 돌아온다", async ({ page, baseURL }) => {
   await atWidth(page, 1280);
-  await openSettings(page, baseURL!, "/settings/people", "사람");
+  await openScreen(page, baseURL!, "/settings/people", "사람");
   await clickUntil(page, "대표", "대표님");
   // 자기 권한이 늘어나면 다른 관리자의 승인이 있어야 한다.
   const role = page.getByRole("checkbox", { name: "경영관리" });
