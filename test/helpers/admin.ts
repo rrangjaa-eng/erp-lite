@@ -11,6 +11,7 @@ import {
   expenses,
   expenseRounds,
 } from "../../db/schema";
+import { nextDocNo } from "../../src/flow/doc-no";
 import type { Capability } from "../../src/flow/capabilities";
 import { loadRoutes } from "../../src/flow/routes";
 import type { SourceKind } from "../../src/flow/route-types";
@@ -75,6 +76,7 @@ export async function insertSubmitted(
       .insert(expenses)
       .values({
         ...content,
+        docNo: await nextDocNo(tx, { now: () => input.at }),
         authorId: input.authorId,
         status,
         // 승인된 건의 차례는 지급 단계.

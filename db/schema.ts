@@ -308,6 +308,8 @@ export const expenses = pgTable(
   "expenses",
   {
     id: id(),
+    /** `EX-YY-NNNN`. 처음 낼 때 붙고 안 바뀐다. */
+    docNo: text("doc_no").unique(),
     authorId: integer("author_id")
       .notNull()
       .references(() => users.id),
@@ -323,6 +325,7 @@ export const expenses = pgTable(
   (t) => [
     inRange("expenses_supply_krw_range", t.supplyKrw),
     accountDigits("expenses_payee_account_no_digits", t.payeeAccountNo),
+    check("expenses_doc_no_with_round", sql`(${t.round} > 0) = (${t.docNo} is not null)`),
     check("expenses_round_kept", sql`${t.status} = 'draft' or ${t.round} > 0`),
     check("expenses_recipient_count_positive", sql`${t.recipientCount} >= 1`),
     // 결재 중이면 지금 결재 단계, 승인됐으면 지급 단계가 차례다.

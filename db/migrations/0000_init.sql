@@ -139,6 +139,7 @@ CREATE TABLE "expense_rounds" (
 --> statement-breakpoint
 CREATE TABLE "expenses" (
 	"id" integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "expenses_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
+	"doc_no" text,
 	"author_id" integer NOT NULL,
 	"title" text NOT NULL,
 	"payee_name" text NOT NULL,
@@ -157,8 +158,10 @@ CREATE TABLE "expenses" (
 	"round" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
 	"updated_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "expenses_doc_no_unique" UNIQUE("doc_no"),
 	CONSTRAINT "expenses_supply_krw_range" CHECK ("expenses"."supply_krw" between 0 and 1000000000000000),
 	CONSTRAINT "expenses_payee_account_no_digits" CHECK ("expenses"."payee_account_no" ~ '^[0-9]{6,20}$'),
+	CONSTRAINT "expenses_doc_no_with_round" CHECK (("expenses"."round" > 0) = ("expenses"."doc_no" is not null)),
 	CONSTRAINT "expenses_round_kept" CHECK ("expenses"."status" = 'draft' or "expenses"."round" > 0),
 	CONSTRAINT "expenses_recipient_count_positive" CHECK ("expenses"."recipient_count" >= 1),
 	CONSTRAINT "expenses_seq_in_flight" CHECK (("expenses"."status" in ('submitted', 'approved')) = ("expenses"."current_seq" is not null))

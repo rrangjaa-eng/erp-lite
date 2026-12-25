@@ -1,6 +1,6 @@
 {
-  "id": "7caaaa1f-4016-4572-bf5c-0e48b013753f",
-  "prevId": "fda0b0ab-defb-480b-985c-21341533a262",
+  "id": "d8a69df1-525f-4e74-9813-aed2c8f08d2e",
+  "prevId": "5ab7030e-55a5-4a2b-9ae1-7f6e76b9f625",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1153,6 +1153,12 @@
             "type": "always"
           }
         },
+        "doc_no": {
+          "name": "doc_no",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "author_id": {
           "name": "author_id",
           "type": "integer",
@@ -1310,7 +1316,15 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "expenses_doc_no_unique": {
+          "name": "expenses_doc_no_unique",
+          "columns": [
+            "doc_no"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "expenses_supply_krw_range": {
@@ -1320,6 +1334,10 @@
         "expenses_payee_account_no_digits": {
           "name": "expenses_payee_account_no_digits",
           "value": "\"expenses\".\"payee_account_no\" ~ '^[0-9]{6,20}$'"
+        },
+        "expenses_doc_no_with_round": {
+          "name": "expenses_doc_no_with_round",
+          "value": "(\"expenses\".\"round\" > 0) = (\"expenses\".\"doc_no\" is not null)"
         },
         "expenses_round_kept": {
           "name": "expenses_round_kept",

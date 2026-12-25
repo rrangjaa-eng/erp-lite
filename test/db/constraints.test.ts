@@ -87,7 +87,7 @@ describe("DB 가 지키는 것", () => {
   });
 
   it("초안이 아니면 낸 회차가 있어야 한다", async () => {
-    await violates(t.db.update(expenses).set({ round: 0 }), "expenses_round_kept");
+    await violates(t.db.update(expenses).set({ round: 0, docNo: null }), "expenses_round_kept");
   });
 
   it("지급 단계는 회차마다 하나", async () => {

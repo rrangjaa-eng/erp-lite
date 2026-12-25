@@ -12,3 +12,8 @@ export const lockAdmin = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock
 /** 지출 전환끼리는 막지 않는다. 잠근 뒤의 질의는 먼저 커밋된 관리자 변경을 본다. */
 export const lockQualifications = (tx: Tx) =>
   tx.execute(sql`select pg_advisory_xact_lock_shared(${ADMIN_LOCK})`);
+
+const DOC_NO_LOCK = 4_201_002;
+
+/** 문서 번호를 붙이는 제출끼리만 차례로. */
+export const lockDocNo = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(${DOC_NO_LOCK})`);

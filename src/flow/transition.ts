@@ -193,7 +193,7 @@ export async function transition(
       patch = { currentSeq: null };
       break;
     case "submit":
-      ({ patch, write } = await prepareSubmit(tx, e, today, now));
+      ({ patch, write } = await prepareSubmit(tx, e, clock));
       break;
     case "approve": {
       const seq = state.current!.seq;

@@ -12,9 +12,11 @@ import {
 } from "../../db/schema";
 import { userWithTeam } from "./access";
 import { taxFor } from "./amounts";
+import { nextDocNo } from "./doc-no";
 import { AppError } from "./errors";
 import { readSelfHandling, resolveRoute } from "./resolve";
 import { chooseRoute, loadRoutes } from "./routes";
+import { todayKst, type Clock } from "../time";
 
 type Expense = typeof expenses.$inferSelect;
 
@@ -51,7 +53,9 @@ const contentOf = (e: Expense) => ({
   vatDeductibility: e.vatDeductibility,
 });
 
-export async function prepareSubmit(tx: Tx, e: Expense, today: string, now: Date) {
+export async function prepareSubmit(tx: Tx, e: Expense, clock: Clock) {
+  const today = todayKst(clock);
+  const now = clock.now();
   const categoryName = await assertChoosable(tx, e);
   const { teamId, teamName } = await userWithTeam(tx, e.authorId);
   const route = chooseRoute(await loadRoutes(tx, "expense"), {
@@ -95,5 +99,7 @@ export async function prepareSubmit(tx: Tx, e: Expense, today: string, now: Date
       resolved.steps.map(({ source, ...step }) => ({ ...key, ...step, sourceKind: source })),
     );
   };
-  return { patch: { round, currentSeq: 1 }, write };
+  // 번호는 처음 낼 때만. 내는 것이 모두 확인된 뒤에 잠근다.
+  const docNo = e.round === 0 ? await nextDocNo(tx, clock) : undefined;
+  return { patch: { round, currentSeq: 1, ...(docNo && { docNo }) }, write };
 }
