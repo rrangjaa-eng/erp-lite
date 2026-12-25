@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Db } from "../../db/client";
 import { userRoles, users } from "../../db/schema";
 import { getDb } from "../../db/client";
-import { request } from "./action";
+import { read, request } from "./action";
 import { previewAdminChange, adminWrite, revertAdminEvent } from "./admin";
 import type { AdminChange } from "./admin-apply";
 import { adminNav, peopleScreen } from "./admin-queries";
@@ -72,9 +72,4 @@ export const undoAdminAction = request(
 export const settingsMenu = () =>
   result(async () => adminNav(await currentActor(getDb())));
 
-export const peoplePageData = () =>
-  result(async () => {
-    const db = getDb();
-    const actor = await currentActor(db);
-    return db.transaction((tx) => peopleScreen(tx, actor));
-  });
+export const peoplePageData = read(peopleScreen);

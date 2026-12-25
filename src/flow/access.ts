@@ -1,6 +1,6 @@
 import { and, asc, eq, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../../db/client";
-import { users } from "../../db/schema";
+import { teams, users } from "../../db/schema";
 import type { Capability } from "./capabilities";
 import { AppError } from "./errors";
 
@@ -33,6 +33,16 @@ export async function capabilitiesByUser(tx: Db | Tx): Promise<Map<number, Set<C
     found.set(id, caps);
   }
   return found;
+}
+
+/** 그 사람의 이름과 소속 팀. 사람마다 팀은 늘 하나 있다. */
+export async function userWithTeam(tx: Tx, userId: number) {
+  const [row] = await tx
+    .select({ userName: users.name, teamId: users.teamId, teamName: teams.name })
+    .from(users)
+    .innerJoin(teams, eq(teams.id, users.teamId))
+    .where(eq(users.id, userId));
+  return row!;
 }
 
 /** 활성 사용자. 없거나 비활성이면 undefined. */

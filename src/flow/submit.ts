@@ -9,9 +9,8 @@ import {
   expenseRounds,
   expenses,
   taxKinds,
-  teams,
-  users,
 } from "../../db/schema";
+import { userWithTeam } from "./access";
 import { taxFor } from "./amounts";
 import { AppError } from "./errors";
 import { readSelfHandling, resolveRoute } from "./resolve";
@@ -54,12 +53,7 @@ const contentOf = (e: Expense) => ({
 
 export async function prepareSubmit(tx: Tx, e: Expense, today: string, now: Date) {
   const categoryName = await assertChoosable(tx, e);
-  const [author] = await tx
-    .select({ teamId: users.teamId, teamName: teams.name })
-    .from(users)
-    .innerJoin(teams, eq(teams.id, users.teamId))
-    .where(eq(users.id, e.authorId));
-  const { teamId, teamName } = author!;
+  const { teamId, teamName } = await userWithTeam(tx, e.authorId);
   const route = chooseRoute(await loadRoutes(tx, "expense"), {
     teamId,
     supply: e.supplyKrw,

@@ -13,6 +13,16 @@ import { createExpense, transition, type TransitionInput } from "./transition";
 
 export type { Result } from "./errors";
 
+/** 화면이 읽는 것의 공통 순서: 로그인 사용자 → 한 트랜잭션에서 fn. */
+export function read<T>(fn: (tx: Tx, actor: Actor) => Promise<T>) {
+  return () =>
+    result(async () => {
+      const db = getDb();
+      const actor = await currentActor(db);
+      return db.transaction((tx) => fn(tx, actor));
+    });
+}
+
 /**
  * 서버 행동의 공통 순서: 입력 파싱 → 로그인 사용자 → 능력 → fn.
  * allowed 를 주면 대상을 읽기 전에 걸러, 능력 없는 사람은 대상이 무엇이든 같은 FORBIDDEN 이다.
