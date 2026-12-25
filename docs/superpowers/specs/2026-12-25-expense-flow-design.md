@@ -51,10 +51,10 @@
 | users | 사람 | id, name, team_id, **active**(퇴사·정지). 권한은 `user_roles`→`roles`→`role_capabilities`(여러 역할 가능), 직책(팀장)은 teams 쪽 관계 [설정 설계 §3·§4, 사용자 12/25 04:45 「범용으로」] |
 | roles·role_capabilities·user_roles · approval_routes·route_teams·route_tax_kinds·route_categories·route_steps · tax_kinds·tax_kind_versions · expense_categories · admin_change_requests | 회사가 만드는 역할·결재 순서·세금 종류·비목, 자기 권한 증가 요청 | 설정 설계 §3·§5·§9 |
 | **admin_events** | 관리자 쓰기 기록, 덧붙이기만 | 설정 설계 §8 |
-| settings | 회사마다 다른 「지금 값」 한 줄짜리(지금은 `company_name`·`installed_at`) | (key, valid_from) PK, value jsonb |
+| settings | 회사마다 다른 「지금 값」 한 줄짜리(지금은 `company_name`·`installed_at`·`self_handling` — 본인 처리 스위치, 설정 설계 §7) | (key, valid_from) PK, value jsonb |
 | expenses | 지출결의 한 건의 **지금 고치는 내용**과 상태 | 3-2 |
 | **expense_rounds** | **제출 한 번 = 한 줄, 쓰면 안 바뀜**. 결재·지급의 근거 | 3-3 |
-| approval_steps | 회차별 결재선(승인 단계 + **지급 단계**) | (expense_id, round) FK → expense_rounds, seq, kind(`approve`·`pay`), **원래 출처**(source_kind `team_lead`·`role`·`person`·`backup`·`pay_fallback`, source_team_id·source_role_id·source_user_id — 바뀌지 않음, 자격 확인·결재란 표시용), **지금 담당자 actor_id(사람 id, null 없음, reassign으로만 바뀜)** [설정 설계 §5-4, Codex B9] |
+| approval_steps | 회차별 결재선(승인 단계 + **지급 단계**) | (expense_id, round) FK → expense_rounds, seq, kind(`approve`·`pay`), **원래 출처**(source_kind `team_lead`·`role`·`person`·`backup`·`pay_fallback`·`self`(본인 처리, 설정 설계 §7), source_team_id·source_role_id·source_user_id — 바뀌지 않음, 자격 확인·결재란 표시용), **지금 담당자 actor_id(사람 id, null 없음, reassign으로만 바뀜)** [설정 설계 §5-4, Codex B9] |
 | approval_events | 결정 기록, 덧붙이기만 | step_id, kind(`approved`·`rejected`·`cancelled`·`sent_back`·`reassign`), actor_id, comment, from_actor_id·to_actor_id(reassign만), at |
 | payments | 실제 지급, 취소돼도 남음 | 3-4 |
 | evidence_files | 증빙 파일 정보(내용은 파일 보관소). 파일은 지출결의 것 | 3-5 |
@@ -88,7 +88,7 @@
 
 ### 3-3. expense_rounds 칸 (제출 때 한 번 씀, 덧붙이기만)
 
-(expense_id, round) PK · submitted_at · **결재 대상 입력 전부**: title, supply_krw, tax_kind_id, **category_id·비목 이름**, recipient_count, payee_name, payee_bank, payee_account_no, payee_account_holder, evidence_date, **vat_deductibility**(제출 때 값 그대로, 회차에서 안 바뀜) · **작성자의 제출 당시 team_id·팀 이름** · **tax_inputs jsonb**(공급가 포함, 그날 적용된 규칙 값 — 세금 종류 id·이름·방식·적용 시작일, 세율 만분율·끝처리 단위·방식·면제 기준·최소 징수액·대납 방식·인원·증빙일·기준일) · preview_vat·withholding·company_borne·payable·formula · **route_snapshot jsonb**(고른 결재 순서의 불변 사본: id·version·이름·priority·조건·단계 전부, 설정 설계 §5-6). 앞 판의 `allow_self_approval` 칸은 없앤다(설정 설계 §7, Codex B1).
+(expense_id, round) PK · submitted_at · **결재 대상 입력 전부**: title, supply_krw, tax_kind_id, **category_id·비목 이름**, recipient_count, payee_name, payee_bank, payee_account_no, payee_account_holder, evidence_date, **vat_deductibility**(제출 때 값 그대로, 회차에서 안 바뀜) · **작성자의 제출 당시 team_id·팀 이름** · **tax_inputs jsonb**(공급가 포함, 그날 적용된 규칙 값 — 세금 종류 id·이름·방식·적용 시작일, 세율 만분율·끝처리 단위·방식·면제 기준·최소 징수액·대납 방식·인원·증빙일·기준일) · preview_vat·withholding·company_borne·payable·formula · **route_snapshot jsonb**(고른 결재 순서의 불변 사본: id·version·이름·priority·조건·단계 전부, 설정 설계 §5-6). **self_handling**(제출 때 본인 처리 스위치 사본, 설정 설계 §7 — 앞 판의 `allow_self_approval`과 달리 「맡을 다른 사람이 없을 때만」 쓰이고 행동 때 다시 확인된다).
 - DB 트리거가 UPDATE·DELETE를 거부한다(approval_events와 같은 방식).
 - 시험: 어느 회차든 tax_inputs만으로 computeTax를 다시 돌리면 저장된 미리보기 4칸·식과 같다.
 
@@ -122,7 +122,7 @@
 | submitted·approved | cancel_approval | submitted(그 단계로) | 바로 앞 승인을 한 사람, 다음 단계가 이번 회차에 아무것도 안 했을 때(approved면 이번 회차 지급 줄이 취소된 것까지 포함해 하나도 없을 때) | — |
 | **approved** | **send_back** | **rejected** | **지금 차례(지급 단계) 또는 `expense.manage` 보유자, 사유 필수**. 회차 닫힘 → 작성자가 고쳐 다음 회차로 제출 [정함, 사용자 카드 12/25 03:48 KST] | — |
 | approved | pay | paid | 지금 차례(지급 단계) + 지금 활성·`pay`·작성자 아님, 예상값이 모두 맞고 **적용 세율 기준일(증빙일·지급일)이 모두 오늘 이하**일 때만(§5-2) | cancel_payment |
-| paid | cancel_payment | approved | 그 지급을 한 사람(지금 활성·`pay`) 또는 작성자 아닌 `expense.manage` 보유자, 사유 필수. 작성자는 못 함 | — |
+| paid | cancel_payment | approved | 그 지급을 한 사람(지금 활성·`pay`) 또는 작성자 아닌 `expense.manage` 보유자, 사유 필수. 작성자는 본인 지급한 건(지급 단계 actor = 작성자)만 | — |
 | submitted·approved | **reassign** | 그대로 | **`expense.manage` 보유자**(§4-5) | 다시 reassign |
 
 - 모든 쓰기는 `transition()` 하나를 지난다: 볼 수 있나 → version 같나 → 표에 있나 → `can()` → 칸 바꾸기 → `UPDATE … WHERE id AND status AND version` 0줄이면 CONFLICT → 같은 트랜잭션에서 제출본·단계·기록·지급·증빙 쓰기.
@@ -139,12 +139,13 @@
 | 팀장 | 작성자 팀의 `teams.lead_user_id`(활성). 없음 → 제출 막음 `NO_APPROVER`(이유에 순서 이름·단계 번호, 설정 설계 §6) | 건너뜀 |
 | 역할 R | R 보유 활성·작성자 아닌 사람 중 id 최소. 아무도 없음 → 막음 | 다른 보유자가 있으면 그 사람, 작성자뿐이면 건너뜀 |
 | 지정한 사람 | 그 사람(활성). 비활성 → 막음 | 건너뜀 |
-| (작성자 아닌 승인 단계 0개) | `expense.backup_approve` 보유 활성·작성자 아닌 사람 중 id 최소. 없음 → `NO_APPROVER` | — |
-| 지급(마지막) | 같은 세 종류로 풀되 `pay` 보유·작성자 아님. 아니면 `pay` 보유 활성·작성자 아닌 사람 중 id 최소. 그래도 없으면 `NO_PAYER`(막힌 곳: 다른 사람에게 `pay`를 줌). 제출 때 작성자는 박지 않음 | 박지 않음(작성자는 지급 담당이 될 수 없음, 아래) |
+| (작성자 아닌 승인 단계 0개) | `expense.backup_approve` 보유 활성·작성자 아닌 사람 중 id 최소. 없음 → 본인 처리 스위치 꺼짐: `NO_APPROVER` / 켜짐: 작성자(source `self`, 「본인 처리」) | — |
+| 지급(마지막) | 같은 세 종류로 풀되 `pay` 보유·작성자 아님. 아니면 `pay` 보유 활성·작성자 아닌 사람 중 id 최소. 그래도 없으면 → 스위치 꺼짐: `NO_PAYER`(막힌 곳: 다른 사람에게 `pay`를 줌) / 켜짐·작성자가 `pay` 보유: 작성자(source `self`, 「본인 처리」), 작성자에게 `pay`가 없으면 `NO_PAYER` | 다른 사람이 있으면 박지 않음 |
 
 - 앞 판의 `finance_officer_id`(카드 03:08 「경영관리 담당 한 사람」)·`approval_route`·`approval_threshold`는 없앤다: 한 사람을 정하고 싶은 회사는 「지정한 사람」 단계로, 큰 금액은 조건 있는 결재 순서로 같은 것을 적는다(사용자 04:45 「범용으로」가 덮음, 설정 설계 §0·§10).
-- **자기 승인은 언제나 금지**: 승인 단계에 작성자가 박히는 일이 없고, 모든 회차는 작성자 아닌 승인 1회 이상을 거친다(카드 01:52, 설정 설계 §7, Codex B1). 그래서 **혼자 쓰는 회사는 지출결의를 끝까지 처리할 수 없다**(규칙의 결과).
-- **지급은 언제나 작성자 아닌 사람**(예외 없음, 설정 설계 §7, Codex r5). 지급할 사람이 없으면 막힌 곳에 뜨고 관리자가 다른 사람에게 `pay`를 준 뒤 reassign한다. 지급·지급자 계좌 보기·reassign 때마다 「actor ≠ 작성자 · 활성 · `pay`」를 다시 확인하고, DB 트리거가 paid_by ≠ 작성자를 확인한다. 버린 것: 「다른 활성 사용자 0명이면 자기 지급」 — 사람들을 잠시 비활성으로 돌려 예외를 만들 수 있었다. 되돌리기: 쉬움.
+- **본인 처리는 회사 스위치로**(카드 12/25 19:21 「회사가 설정으로 허용」, 설정 설계 §7 — 앞 판의 「언제나 금지」를 덮음): 처음엔 꺼짐. **꺼진 회사**는 앞 판 그대로 — 모든 회차가 작성자 아닌 승인 1회 이상, 지급도 작성자 아닌 사람, 혼자 쓰는 회사는 끝까지 처리할 수 없다. **켠 회사**는 승인·지급을 각각 따로 보아 맡을 다른 사람이 없을 때만 작성자를 박고 결재란·기록에 「본인 처리」. 팀장 없음·지정한 사람 비활성·승인 역할 빔 같은 설정 오류는 켜져 있어도 막힘.
+- 행동 때마다(승인·지급·지급자 계좌 보기·reassign) `stepQualified`를 다시 확인한다: 보통 단계는 「actor ≠ 작성자 · 활성 · 자격」, 본인 처리 단계는 「지금 스위치 켜짐 · 지금도 맡을 다른 사람 없음 · 활성 · (지급이면 `pay`)」. 맡을 사람이 생기거나 스위치를 끄면 막힌 곳에 나오고 그 사람에게 reassign한다. DB 트리거가 paid_by ≠ 작성자 또는 지급 단계가 본인 처리임을 확인한다.
+- 비활성으로 우회하기(다른 승인자를 잠시 비활성으로 돌려 자기 건을 본인 처리): 설정 설계 §7 ③ — 자기 건이 본인 처리로 가게 되는 관리자 변경은 두 사람 규칙에 걸리고, 되살리면 처리 전 단계는 그 사람에게 넘어가며, 모두 기록에 남는다. 관리자 한 명뿐인 회사는 기록만 남긴다(받아들인 위험).
 - 같은 사람이 팀장이자 경영관리면 두 승인 단계를 모두 맡는다(사람 기준으로 합치지 않음) [제안: 두 번 누르게 되지만 결재란 모양이 회사 규칙 그대로 남음. 합치기를 원하면 쉬움].
 - 박힌 사람은 뒤에 팀장·역할·결재 순서가 바뀌어도 그 회차에 남지만, **행동하는 그때 자격을 다시 확인**한다(§4-3). 퇴사하거나 자격을 잃으면 막힌 곳에 나오고 `expense.manage` 보유자가 reassign한다(§4-5).
 
@@ -170,7 +171,7 @@
 | reject | 지금 차례(kind approve), 또는 `expense.manage`(§4-1·§4-5, 사유 필수) |
 | cancel_approval | 바로 앞 승인자 |
 | pay·send_back | 지금 차례(kind pay) + 지금 활성·`pay`. send_back은 `expense.manage`도 |
-| cancel_payment | 그 지급을 한 사람(지금 `pay`) 또는 작성자 아닌 `expense.manage` |
+| cancel_payment | 그 지급을 한 사람(지금 `pay`, 본인 지급이면 작성자 포함) 또는 작성자 아닌 `expense.manage` |
 | reassign | `expense.manage` |
 | view_account | 설정 설계 §3-5 `can(view_account)` 한 곳: 작성자 · `expense.view_account` 보유자(볼 수 있는 회차의 계좌) · 상태가 approved·paid이고 이번 회차 지급 단계 actor이며 **지금** 활성·`pay`. **`expense.manage` 단독은 못 봄**(Codex B3) |
 
@@ -185,7 +186,7 @@
 - 버린 것: 「어느 회차든 참여했으면 문서 전체」 — 반려 뒤 새 통장 사본으로 지난 담당자가 전체 계좌를 얻는다(B3). 바꾸기 어려운 정도: 쉬움.
 
 ### 4-5. 담당 바꾸기 `reassign` (B8)
-- `expense.manage` 보유자가 지금 차례인 단계(승인 또는 지급)의 actor를 다른 사람으로 바꾼다. 받는 사람: **`stepQualified`가 참인 사람**(설정 설계 §5-5) — 승인 단계는 활성·작성자 아님 + 원래 출처 자격(그 역할 보유자·제출 당시 팀의 지금 팀장·지정된 사람) 또는 `expense.backup_approve`, 지급 단계는 활성·`pay` 보유·작성자 아님(예외 없음). DB 트리거도 같은 조각으로 확인 [제안, 쉬움].
+- `expense.manage` 보유자가 지금 차례인 단계(승인 또는 지급)의 actor를 다른 사람으로 바꾼다. 받는 사람: **`stepQualified`가 참인 사람**(설정 설계 §5-5) — 승인 단계는 활성·작성자 아님 + 원래 출처 자격(그 역할 보유자·제출 당시 팀의 지금 팀장·지정된 사람) 또는 `expense.backup_approve`, 지급 단계는 활성·`pay` 보유·작성자 아님. **작성자 본인에게 넘기기**는 그 회차 `self_handling`이 참이고 설정 설계 §5-5 「작성자 본인이 담당」 줄(지금 스위치 켜짐·맡을 다른 사람 없음)이 참일 때만. DB 트리거도 같은 조각으로 확인 [제안, 쉬움].
 - `approval_events`에 kind `reassign`, from_actor_id·to_actor_id 한 줄을 INSERT하면 그 INSERT 트리거가 단계의 actor_id를 바꾼다(from이 지금 담당자와 다르면 거부). **actor_id를 바꿀 수 있는 길은 이것뿐**(§3-6). 넘겨받을 수 있는 사람이 아무도 없으면 관리자가 사유를 적고 reject 또는 send_back으로 작성자에게 돌린다(§4-1).
 - FOUNDATION §1-3 「결재선은 제출 때 정해지고 안 바뀜」과의 관계: 단계(순서·종류·역할)는 그대로이고 담당자만 바뀌며, 바뀐 전후가 기록에 남는다. FOUNDATION으로 옮길 때 이 문장을 함께 고친다.
 - 버린 것: 사용자를 비활성으로 바꿀 때 미결 건을 먼저 넘기도록 강제 — 휴가·병가처럼 비활성이 아닌 막힘은 못 푼다. 범위 밖으로 미루기 — 퇴사 한 번에 지급이 멈추고 아무도 못 푼다(실패 5). 바꾸기 어려운 정도: 쉬움.
@@ -277,7 +278,7 @@
 | R17 | 파일 10개 한도를 지출결의 전체로 셈 (transition.ts:242-243) | 회차별 구성이 없음 | 회차 단위 한도(§5-3) | 화면이 막힘(반려 뒤 교체 불가) |
 | R18 | 지급 목록 합계가 Won 상한을 넘으면 목록 전체가 오류 (queries.ts:49-56, money/types.ts:33-35) | 건별 범위와 합계 범위를 같은 타입으로 | `WonTotal`(§6) | 화면이 죽음 |
 | R19 | 세션이 사용자 존재만 확인, 비활성 확인 없음 (session.ts:11-17) | users에 active가 없음 | §4-6 | 권한이 샘 |
-| R20 | 자기 결재 설정을 행동할 때 읽음 → 제출 뒤 설정이 바뀌면 진행 중 건이 멈춤, 담당 바꾸기 없음. 같은 예외가 승인과 지급을 함께 면제 (transition.ts:155, queries.ts:38,44, permissions.ts:29,47-58,78-99) | 자기 결재를 설정값으로 둠 | 설정 스위치 없앰·자기 승인 언제나 금지·지급도 언제나 작성자 아닌 사람(§4-2) + 행동 때 자격 확인(§4-3) + reassign(§4-5) | 권한이 샘·화면이 막힘 |
+| R20 | 자기 결재 설정을 행동할 때 읽음 → 제출 뒤 설정이 바뀌면 진행 중 건이 멈춤, 담당 바꾸기 없음. 같은 예외가 승인과 지급을 함께 면제 (transition.ts:155, queries.ts:38,44, permissions.ts:29,47-58,78-99) | 자기 결재를 설정값으로 둠 | 스위치는 남기되(12/25 19:21 카드) 「맡을 다른 사람이 없을 때만」·승인과 지급을 따로·제출 때 회차에 사본·결재란에 「본인 처리」(§4-2) + 행동 때 자격과 스위치 다시 확인(§4-3, 끄면 멈추는 것은 의도이고 reassign으로 풂) + reassign(§4-5) | 권한이 샘·화면이 막힘 |
 | R21 | 지급이 담당자가 본 금액을 확인하지 않고 그날 값으로 확정 (transition.ts:205-208, pay-many.ts:16) | 지급 요청에 예상 금액이 없음 | 예상 금액 확인(§5-2) | 돈이 틀림 |
 
 - 마이그레이션은 아직 main에 없으므로 **`0000_init` 하나를 다시 만든다**(쌓인 데이터 없음).
