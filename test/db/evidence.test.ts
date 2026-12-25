@@ -2,10 +2,12 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { evidenceFiles } from "../../db/schema";
+import { evidenceFiles, roleCapabilities, roles, userRoles } from "../../db/schema";
 import { attachEvidence, commit, readEvidence } from "../../src/flow/evidence";
 import type { Actor } from "../../src/flow/permissions";
+import type { Db } from "../../db/client";
 import { getExpense } from "../../src/flow/queries";
+import { loadActor } from "../../src/flow/access";
 import { transition } from "../../src/flow/transition";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb, DATABASE_URL } from "../helpers/db";
@@ -52,8 +54,13 @@ const detail = (id: number, actor: Actor = u.admin) =>
   t.db.transaction((tx) => getExpense(tx, actor, id));
 const file = (bytes: Uint8Array = pdf, name = "계약서.pdf") =>
   new File([bytes as BlobPart], name, { type: "text/plain" });
-const attach = (e: Draft, actor: Actor = u.member, f = file(), version = e.version) =>
-  attachEvidence(t.db, actor, clock, { expenseId: e.id, version, file: f });
+const attach = (
+  e: Draft,
+  actor: Actor = u.member,
+  f = file(),
+  version = e.version,
+  slot: "receipt" | "account" = "receipt",
+) => attachEvidence(t.db, actor, clock, { expenseId: e.id, version, file: f, slot });
 const login = (actor: Actor) => jar.set("dev_user_id", String(actor.id));
 
 describe("올리기", () => {
@@ -96,7 +103,7 @@ describe("올리기", () => {
     const e = await make();
     const big = Buffer.concat([pdf, Buffer.alloc(10 * 1024 * 1024 - pdf.length)]);
     await attach(e, u.member, file(big));
-    expect((await detail(e.id)).evidence[0]?.sizeBytes).toBe(10 * 1024 * 1024);
+    expect((await detail(e.id, u.member)).evidence[0]?.sizeBytes).toBe(10 * 1024 * 1024);
   });
 
   it("11번째 파일은 거부하고 남기지 않는다", async () => {
@@ -107,7 +114,7 @@ describe("올리기", () => {
     }
     await expect(attach(e, u.member, file(), version)).rejects.toMatchObject({ field: "file" });
     expect(await stored()).toHaveLength(10);
-    expect((await detail(e.id)).evidence).toHaveLength(10);
+    expect((await detail(e.id, u.member)).evidence).toHaveLength(10);
   });
 
   it("작성자가 아니면, 옛 version 이면 거부하고 저장한 파일을 지운다", async () => {
@@ -149,7 +156,12 @@ describe("빼기·지우기", () => {
       code: "INVALID_STATE",
     });
     await expect(
-      attachEvidence(t.db, u.member, clock, { expenseId: e.id, version, file: file() }),
+      attachEvidence(t.db, u.member, clock, {
+        expenseId: e.id,
+        version,
+        file: file(),
+        slot: "receipt",
+      }),
     ).rejects.toMatchObject({ code: "INVALID_STATE" });
     expect(await stored()).toHaveLength(1);
   });
@@ -181,17 +193,17 @@ describe("내려받기", () => {
     const e = await make();
     await attach(e);
     const [row] = await t.db.select().from(evidenceFiles);
-    for (const actor of [u.member, u.admin]) {
+    for (const actor of [u.member]) {
       const got = await readEvidence(t.db, actor, row!.id);
       expect(Buffer.from(got.bytes).equals(Buffer.from(pdf))).toBe(true);
     }
-    // 아직 안 낸 초안이라 view_all 에게도 안 보인다.
-    for (const actor of [u.other, u.lead, u.officer]) {
+    // 아직 안 낸 파일이라 view_all·manage 에게도 안 보인다.
+    for (const actor of [u.other, u.lead, u.officer, u.admin]) {
       await expect(readEvidence(t.db, actor, row!.id)).rejects.toMatchObject({
         code: "NOT_FOUND",
       });
     }
-    await expect(readEvidence(t.db, u.admin, 9999)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(readEvidence(t.db, u.member, 9999)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("서버 행동으로 올리고 빼며, 내려받기 주소는 첨부·nosniff 로 보낸다", async () => {
@@ -206,6 +218,7 @@ describe("내려받기", () => {
     const form = new FormData();
     form.set("expenseId", String(e.id));
     form.set("version", String(e.version));
+    form.set("slot", "receipt");
     form.set("file", file(pdf, "영수증 (1)'.pdf"));
     const up = await a.attachEvidenceAction(form);
     expect(up).toEqual({ ok: true, data: { id: e.id, version: e.version + 1 } });
@@ -232,5 +245,233 @@ describe("내려받기", () => {
     });
     expect(down).toEqual({ ok: true, data: { id: e.id, version: e.version + 2 } });
     expect(await stored()).toEqual([]);
+  });
+});
+
+/** 반려·승인을 거치며 파일이 붙은 초안. version 은 행동마다 이어 간다. */
+async function flowing() {
+  const e = await make();
+  let { version } = e;
+  const run = async (
+    actor: Actor,
+    action: Parameters<typeof transition>[2],
+    input: Partial<Parameters<typeof transition>[5]> = {},
+  ) => {
+    ({ version } = await commit(t.db, (tx) =>
+      transition(tx, e.id, action, actor, clock, {
+        payDate: "2026-12-24",
+        ...input,
+        version,
+      }),
+    ));
+  };
+  const add = async (slot: "receipt" | "account" = "receipt", name = "계약서.pdf") => {
+    ({ version } = await attach(e, u.member, file(pdf, name), version, slot));
+    const rows = await t.db.select().from(evidenceFiles).orderBy(evidenceFiles.id);
+    return rows.at(-1)!.id;
+  };
+  return {
+    id: e.id,
+    get version() {
+      return version;
+    },
+    run,
+    add,
+  };
+}
+
+async function approveBoth(e: Awaited<ReturnType<typeof flowing>>) {
+  await e.run(u.lead, "approve");
+  await e.run(u.officer, "approve");
+}
+
+const seen = (id: number, actor: Actor) =>
+  readEvidence(t.db, actor, id).then(
+    () => "OK",
+    (error: { code: string }) => error.code,
+  );
+
+describe("계좌 증빙", () => {
+  it("통장 사본 칸으로 올린 파일만 계좌 증빙", async () => {
+    const e = await flowing();
+    await e.add("receipt");
+    await e.add("account", "통장.pdf");
+    const rows = await t.db.select().from(evidenceFiles).orderBy(evidenceFiles.id);
+    expect(rows.map((r) => r.isAccountDoc)).toEqual([false, true]);
+  });
+
+  it.each([undefined, "", "bank", true])("slot 이 %p 면 INVALID_INPUT", async (slot) => {
+    const e = await make();
+    await expect(
+      attachEvidence(t.db, u.member, clock, {
+        expenseId: e.id,
+        version: e.version,
+        file: file(),
+        slot,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT", field: "slot" });
+    expect(await stored()).toEqual([]);
+  });
+
+  it("결재자는 계좌 증빙을 못 내려받고 이름도 못 본다", async () => {
+    const e = await flowing();
+    const receipt = await e.add("receipt");
+    const account = await e.add("account", "통장.pdf");
+    await e.run(u.member, "submit");
+    expect(await seen(receipt, u.lead)).toBe("OK");
+    expect(await seen(account, u.lead)).toBe("FORBIDDEN");
+    const shown = (await detail(e.id, u.lead)).evidence;
+    expect(shown.map((f) => [f.fileName, f.isAccountDoc])).toEqual([
+      ["계약서.pdf", false],
+      [null, true],
+    ]);
+    for (const actor of [u.member, u.officer]) {
+      expect(await seen(account, actor)).toBe("OK");
+      expect((await detail(e.id, actor)).evidence[1]?.fileName).toBe("통장.pdf");
+    }
+    // 관리 권한만으로는 계좌를 못 본다.
+    const [role] = await t.db.insert(roles).values({ name: "관리만" }).returning();
+    await t.db.insert(roleCapabilities).values({ roleId: role!.id, capability: "expense.manage" });
+    await t.db.insert(userRoles).values({ userId: u.other.id, roleId: role!.id });
+    const manager = await loadActor(t.db, u.other.id);
+    expect(await seen(receipt, manager)).toBe("OK");
+    expect(await seen(account, manager)).toBe("FORBIDDEN");
+  });
+
+  it("지급 단계 담당자는 approved 에서 계좌 증빙을 내려받는다", async () => {
+    const e = await flowing();
+    const account = await e.add("account", "통장.pdf");
+    await e.run(u.member, "submit");
+    await approveBoth(e);
+    const [role] = await t.db.insert(roles).values({ name: "지급만" }).returning();
+    await t.db.insert(roleCapabilities).values({ roleId: role!.id, capability: "pay" });
+    await t.db.insert(userRoles).values({ userId: u.other.id, roleId: role!.id });
+    const payer = await loadActor(t.db, u.other.id);
+    await e.run(u.admin, "reassign", { toUserId: payer.id });
+    expect(await seen(account, payer)).toBe("OK");
+    expect((await detail(e.id, payer)).evidence[0]?.fileName).toBe("통장.pdf");
+  });
+});
+
+describe("파일의 보는 범위", () => {
+  it("expense.manage 는 아직 안 낸 파일을 못 내려받고 목록에도 없다", async () => {
+    const e = await flowing();
+    const id = await e.add();
+    expect(await seen(id, u.admin)).toBe("NOT_FOUND");
+    expect((await detail(e.id, u.admin)).evidence).toEqual([]);
+    await e.run(u.member, "submit");
+    expect(await seen(id, u.admin)).toBe("OK");
+  });
+
+  it("지난 회차 담당자는 반려 뒤 새로 올린 파일을 못 본다", async () => {
+    const e = await flowing();
+    const first = await e.add();
+    await e.run(u.member, "submit");
+    await e.run(u.lead, "reject", { comment: "다시" });
+    const added = await e.add("receipt", "새 영수증.pdf");
+    expect(await seen(first, u.lead)).toBe("OK");
+    expect(await seen(added, u.lead)).toBe("NOT_FOUND");
+    const shown = (await detail(e.id, u.lead)).evidence;
+    expect(shown.map((f) => [f.id, f.inNextRound])).toEqual([[first, null]]);
+  });
+});
+
+describe("다시 넣기", () => {
+  async function rejectedWith(count: number) {
+    const e = await flowing();
+    const files: number[] = [];
+    for (let i = 0; i < count; i++) files.push(await e.add());
+    await e.run(u.member, "submit");
+    await e.run(u.lead, "reject", { comment: "다시" });
+    return { e, files };
+  }
+
+  it("뺀 파일을 다시 넣으면 다음 회차에 들어간다", async () => {
+    const { e, files } = await rejectedWith(1);
+    await e.run(u.member, "detach", { fileId: files[0] });
+    await e.run(u.member, "attach", { reattachFileId: files[0] });
+    await e.run(u.member, "submit");
+    const { roundFiles } = await detail(e.id, u.member);
+    expect(roundFiles.map((f) => [f.round, f.fileId])).toEqual([
+      [1, files[0]],
+      [2, files[0]],
+    ]);
+  });
+
+  it("뺀 파일을 다시 넣을 때도 10개 한도를 센다", async () => {
+    const { e, files } = await rejectedWith(10);
+    await e.run(u.member, "detach", { fileId: files[0] });
+    await e.add();
+    const before = e.version;
+    await expect(e.run(u.member, "attach", { reattachFileId: files[0] })).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      field: "file",
+    });
+    expect(e.version).toBe(before);
+    const [row] = await t.db.select().from(evidenceFiles).orderBy(evidenceFiles.id);
+    expect(row!.inNextRound).toBe(false);
+  });
+
+  it("남의 파일·이미 들어 있는 파일·없는 파일은 다시 넣을 수 없다", async () => {
+    const { e, files } = await rejectedWith(1);
+    const mine = await flowing();
+    const other = await mine.add();
+    for (const reattachFileId of [files[0]!, other, 9999]) {
+      await expect(e.run(u.member, "attach", { reattachFileId })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+    }
+  });
+
+  it("서버 행동은 작성자가 뺀 파일을 다시 넣는다", async () => {
+    const a = await import("../../src/flow/action");
+    const { e, files } = await rejectedWith(1);
+    await e.run(u.member, "detach", { fileId: files[0] });
+    login(u.member);
+    expect(
+      await a.reattachEvidenceAction({ expenseId: e.id, version: e.version, fileId: files[0] }),
+    ).toEqual({ ok: true, data: { id: e.id, version: e.version + 1 } });
+  });
+
+  it.each([0, -1, 2_147_483_648, 1.5])("reattach fileId %p 는 INVALID_INPUT", async (fileId) => {
+    const a = await import("../../src/flow/action");
+    login(u.member);
+    expect(await a.reattachEvidenceAction({ expenseId: 1, version: 1, fileId })).toMatchObject({
+      code: "INVALID_INPUT",
+      field: "fileId",
+    });
+  });
+});
+
+describe("저장물 정리(쓰는 순서)", () => {
+  const input = (e: Draft) => ({
+    expenseId: e.id,
+    version: e.version,
+    file: file(),
+    slot: "receipt",
+  });
+
+  it("콜백 안 오류면 저장물을 지운다", async () => {
+    const e = await make();
+    await expect(
+      attachEvidence(t.db, u.member, clock, { ...input(e), version: e.version + 1 }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await stored()).toEqual([]);
+  });
+
+  it("콜백이 끝난 뒤(커밋 단계) 오류면 저장물을 남긴다", async () => {
+    const e = await make();
+    const lost = vi.spyOn(console, "error").mockImplementation(() => {});
+    // 커밋은 됐는데 응답만 끊긴 상황.
+    const transaction: Db["transaction"] = async (run, config) => {
+      await t.db.transaction(run, config);
+      throw new Error("connection lost");
+    };
+    const db: Db = Object.assign(Object.create(t.db), { transaction });
+    await expect(attachEvidence(db, u.member, clock, input(e))).rejects.toThrow("connection lost");
+    const [row] = await t.db.select().from(evidenceFiles);
+    expect(await stored()).toEqual([row!.storageKey]);
+    expect(lost).toHaveBeenCalledOnce();
+    lost.mockRestore();
   });
 });

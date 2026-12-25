@@ -39,8 +39,10 @@ export type TransitionInput = {
   /** attach: 저장소에 이미 쓴 파일 */
   file?: Pick<
     typeof evidenceFiles.$inferInsert,
-    "fileName" | "mime" | "sizeBytes" | "sha256" | "storageKey"
+    "fileName" | "mime" | "sizeBytes" | "sha256" | "storageKey" | "isAccountDoc"
   >;
+  /** attach: 뺐던 파일을 다시 넣기 */
+  reattachFileId?: number;
   /** detach */
   fileId?: number;
   /** reassign: 넘겨받는 사람 */
@@ -177,6 +179,22 @@ async function detach(tx: Tx, expenseId: number, fileId: number) {
   return [];
 }
 
+/** 뺐던 내 파일을 다음 회차에 다시 넣는다. */
+async function reattach(tx: Tx, expenseId: number, fileId: number) {
+  const back = await tx
+    .update(evidenceFiles)
+    .set({ inNextRound: true })
+    .where(
+      and(
+        eq(evidenceFiles.id, fileId),
+        eq(evidenceFiles.expenseId, expenseId),
+        eq(evidenceFiles.inNextRound, false),
+      ),
+    )
+    .returning({ id: evidenceFiles.id });
+  if (back.length === 0) throw new AppError("NOT_FOUND");
+}
+
 /**
  * 만들기를 뺀 모든 쓰기의 유일한 길. 상태 표 → can() → 버전 잠금 UPDATE → 딸린 줄 쓰기.
  * 반드시 트랜잭션 안에서 부른다.
@@ -310,16 +328,20 @@ export async function transition(
       break;
     }
     case "attach": {
-      const { file } = input;
-      if (!file) throw new AppError("INVALID_INPUT", "file");
+      const { file, reattachFileId } = input;
+      if (!file === !reattachFileId) throw new AppError("INVALID_INPUT", "file");
       write = async () => {
         // 아래 UPDATE 가 지출결의 줄을 잠근 뒤라, 세는 사이에 다른 올리기가 끼지 못한다.
         const next = and(eq(evidenceFiles.expenseId, e.id), eq(evidenceFiles.inNextRound, true));
         const count = await tx.$count(evidenceFiles, next);
         if (count >= EVIDENCE_MAX_FILES) throw new AppError("INVALID_INPUT", "file");
-        await tx
-          .insert(evidenceFiles)
-          .values({ ...file, expenseId: e.id, uploadedBy: actor.id, uploadedAt: now });
+        if (file) {
+          await tx
+            .insert(evidenceFiles)
+            .values({ ...file, expenseId: e.id, uploadedBy: actor.id, uploadedAt: now });
+        } else {
+          await reattach(tx, e.id, reattachFileId!);
+        }
       };
       break;
     }

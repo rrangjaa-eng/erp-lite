@@ -86,6 +86,30 @@ export function can(actor: Actor, action: Action | "view_account", f: Facts): Er
   }
 }
 
+/** 그 회차의 계좌를 볼 때의 사실. 지급 담당이라서 보는 것은 이번 회차뿐이다(설정 §3-5). */
+export const factsForRound = (f: Facts, round: number): Facts =>
+  round === f.round ? f : { ...f, payStep: null };
+
+/**
+ * 증빙 파일 하나를 볼 수 있는가(지출 §4-4). 작성자는 모든 파일, 그 밖에는 볼 수 있는 회차에 든 파일.
+ * 계좌 증빙은 그 가운데 계좌를 볼 수 있는 회차가 있어야 읽는다. 상세 목록과 내려받기가 함께 쓴다.
+ */
+export function fileAccess(
+  actor: Actor,
+  facts: Facts,
+  view: { rounds: readonly number[] },
+  file: { isAccountDoc: boolean },
+  sentRounds: readonly number[],
+) {
+  const isAuthor = actor.id === facts.authorId;
+  const rounds = sentRounds.filter((r) => view.rounds.includes(r));
+  const readable =
+    !file.isAccountDoc ||
+    isAuthor ||
+    rounds.some((r) => !can(actor, "view_account", factsForRound(facts, r)));
+  return { visible: isAuthor || rounds.length > 0, readable };
+}
+
 // 보는 범위(지출 §4-4)의 유일한 자리. 목록·상세(404)·계좌·증빙·행동 전 조회가 함께 쓴다.
 
 /** 지금 고치는 내용(아직 안 낸 수정)까지 보는가. 그 밖에는 볼 수 있는 회차의 제출본만 본다. */

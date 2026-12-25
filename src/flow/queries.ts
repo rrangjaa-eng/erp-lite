@@ -15,6 +15,8 @@ import { ACTIONS, TRANSITIONS } from "./machine";
 import { AppError } from "./errors";
 import {
   can,
+  factsForRound,
+  fileAccess,
   inboxFor,
   payQueueFor,
   seesCurrent,
@@ -106,11 +108,7 @@ function accountView({ actor, expense, round, rounds, facts, view }: Loaded, ask
   const number = asked ?? round?.round;
   if (number === undefined) return { source: undefined, facts };
   const source = view.rounds.includes(number) ? rounds.find((r) => r.round === number) : undefined;
-  return {
-    source,
-    facts: number === expense.round ? facts : { ...facts, payStep: null },
-    hidden: !source,
-  };
+  return { source, facts: factsForRound(facts, number), hidden: !source };
 }
 
 /** 계좌 번호 전체는 이 조회로만 나간다. */
@@ -145,9 +143,10 @@ export async function getExpense(tx: Tx, who: Actor, expenseId: number) {
       .orderBy(asc(payments.id)),
   );
   // 저장 키와 해시는 화면에 내보내지 않는다.
-  const { id, fileName, mime, sizeBytes, uploadedBy, uploadedAt, inNextRound } = evidenceFiles;
-  const evidence = await tx
-    .select({ id, fileName, mime, sizeBytes, uploadedBy, uploadedAt, inNextRound })
+  const { id, fileName, mime, sizeBytes, uploadedBy, uploadedAt, inNextRound, isAccountDoc } =
+    evidenceFiles;
+  const files = await tx
+    .select({ id, fileName, mime, sizeBytes, uploadedBy, uploadedAt, inNextRound, isAccountDoc })
     .from(evidenceFiles)
     .where(eq(evidenceFiles.expenseId, expenseId))
     .orderBy(asc(evidenceFiles.id));
@@ -158,6 +157,17 @@ export async function getExpense(tx: Tx, who: Actor, expenseId: number) {
       .where(eq(expenseRoundFiles.expenseId, expenseId))
       .orderBy(asc(expenseRoundFiles.round), asc(expenseRoundFiles.fileId)),
   );
+  const evidence = files.flatMap((file) => {
+    const sent = roundFiles.filter((f) => f.fileId === file.id).map((f) => f.round);
+    const { visible: seen, readable } = fileAccess(actor, facts, view, file, sent);
+    if (!seen) return [];
+    // 다음에 넣을지는 아직 안 낸 수정이고, 계좌 증빙의 이름은 계좌를 볼 수 있는 사람만 본다.
+    return {
+      ...file,
+      fileName: readable ? file.fileName : null,
+      inNextRound: view.current ? file.inNextRound : null,
+    };
+  });
   const allowed = (a: Parameters<typeof can>[1]) => !can(actor, a, facts);
   const account = accountView(loaded);
   const actions = [

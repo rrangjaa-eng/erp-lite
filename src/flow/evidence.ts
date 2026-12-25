@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Db, Tx } from "../../db/client";
-import { evidenceFiles } from "../../db/schema";
+import { evidenceFiles, expenseRoundFiles } from "../../db/schema";
 import type { Clock } from "../time";
 import { AppError } from "./errors";
 import { createEvidenceStore } from "./evidence-store";
 import { attachInput, parseInput } from "./input";
-import type { Actor } from "./permissions";
+import { fileAccess, type Actor } from "./permissions";
 import { loadExpense, transition } from "./transition";
 
 const ascii = (bytes: Uint8Array, from: number, to: number) =>
@@ -51,9 +51,12 @@ export async function commit<T extends object>(
   return done;
 }
 
-/** 저장소에 먼저 쓰고 DB 에 적는다. DB 가 실패하면 쓴 파일을 지운다. */
+/**
+ * 저장소에 먼저 쓰고 DB 에 적는다. 롤백이 확실할 때(트랜잭션 콜백 안의 오류)만 쓴 파일을 지운다.
+ * 콜백이 끝난 뒤(커밋 중) 오류는 DB 에 남았을 수 있어 지우지 않는다(지출 §5-3).
+ */
 export async function attachEvidence(db: Db, actor: Actor, clock: Clock, raw: unknown) {
-  const { expenseId, version, file } = parseInput(attachInput, raw);
+  const { expenseId, version, file, slot } = parseInput(attachInput, raw);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const mime = sniffEvidenceType(bytes);
   if (!mime) throw new AppError("INVALID_INPUT", "file");
@@ -63,25 +66,38 @@ export async function attachEvidence(db: Db, actor: Actor, clock: Clock, raw: un
     sizeBytes: bytes.length,
     sha256: createHash("sha256").update(bytes).digest("hex"),
     storageKey: randomUUID(),
+    isAccountDoc: slot === "account",
   };
   const store = createEvidenceStore(process.env);
+  let written = false;
   try {
     await store.put(meta.storageKey, bytes);
-    return await commit(db, (tx) =>
-      transition(tx, expenseId, "attach", actor, clock, { version, file: meta }),
-    );
+    return await commit(db, async (tx) => {
+      const done = await transition(tx, expenseId, "attach", actor, clock, { version, file: meta });
+      written = true;
+      return done;
+    });
   } catch (error) {
-    await discard([meta.storageKey]);
+    if (written) console.error("증빙 올리기 확정 여부를 알 수 없음", meta.storageKey, error);
+    else await discard([meta.storageKey]);
     throw error;
   }
 }
 
-/** 지출결의를 볼 수 있는 사람만 내려받는다(보기 규칙은 visibleTo 하나). */
+/** 볼 수 없으면 NOT_FOUND, 계좌 증빙인데 계좌를 못 보면 FORBIDDEN. */
 export async function readEvidence(db: Db, actor: Actor, fileId: number) {
   const file = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(evidenceFiles).where(eq(evidenceFiles.id, fileId));
     if (!row) throw new AppError("NOT_FOUND");
-    await loadExpense(tx, actor, row.expenseId);
+    const loaded = await loadExpense(tx, actor, row.expenseId);
+    const sent = await tx
+      .select({ round: expenseRoundFiles.round })
+      .from(expenseRoundFiles)
+      .where(eq(expenseRoundFiles.fileId, fileId));
+    const rounds = sent.map((s) => s.round);
+    const access = fileAccess(loaded.actor, loaded.facts, loaded.view, row, rounds);
+    if (!access.visible) throw new AppError("NOT_FOUND");
+    if (!access.readable) throw new AppError("FORBIDDEN");
     return row;
   });
   const bytes = await createEvidenceStore(process.env).get(file.storageKey);

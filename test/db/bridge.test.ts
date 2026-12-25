@@ -260,7 +260,12 @@ describe("회차별 증빙", () => {
     const who = await actor("직원1");
     const e = await draft(t.db, who, clock, data);
     const attach = (version: number) =>
-      attachEvidence(t.db, who, clock, { expenseId: e.id, version, file: file() });
+      attachEvidence(t.db, who, clock, {
+        expenseId: e.id,
+        version,
+        file: file(),
+        slot: "receipt",
+      });
     const detach = async (version: number, fileId: number) =>
       commit(t.db, (tx) => transition(tx, e.id, "detach", who, clock, { version, fileId }));
     return { who, e, attach, detach };
@@ -411,6 +416,7 @@ describe("로그인", () => {
       expenseId: e.id,
       version: e.version,
       file: new File([samples.allowed["application/pdf"] as BlobPart], "a.pdf"),
+      slot: "receipt",
     });
     const [row] = await t.db.select().from(evidenceFiles);
     await a.devLoginAction({ userId: who.id });

@@ -91,6 +91,9 @@ export const revealAccountAction = action(input.revealAccountInput, (tx, actor, 
 // 파일 검증은 attachEvidence 가 한다.
 export const attachEvidenceAction = request(z.unknown(), attachEvidence);
 export const detachEvidenceAction = step("detach", input.detachInput, ({ fileId }) => ({ fileId }));
+export const reattachEvidenceAction = step("attach", input.reattachInput, ({ fileId }) => ({
+  reattachFileId: fileId,
+}));
 export const downloadEvidenceAction = request(input.fileRefInput, (db, actor, _clock, data) =>
   readEvidence(db, actor, data.id),
 );

@@ -50,6 +50,7 @@ export const expenseRefInput = z.object({ expenseId: id });
 export const revealAccountInput = expenseRefInput.extend({ round: id.optional() });
 export const fileRefInput = z.object({ id });
 export const detachInput = refInput.extend({ fileId: id });
+export const reattachInput = detachInput;
 
 /** 화면이 보낸 이름을 그대로 저장하므로, 고쳐 주지 않고 이상한 이름은 거부한다. */
 const fileName = (name: string) =>
@@ -60,6 +61,8 @@ const fileName = (name: string) =>
 export const attachInput = z.preprocess(
   (raw) => (raw instanceof FormData ? Object.fromEntries(raw) : raw),
   refInput.extend({
+    /** 올린 칸. 「통장 사본」 칸(account)으로 올린 파일만 계좌 증빙이고, 뒤에 바꾸지 못한다. */
+    slot: z.enum(["receipt", "account"]),
     file: z
       .instanceof(File)
       .refine((f) => f.size >= 1 && f.size <= EVIDENCE_MAX_BYTES && fileName(f.name)),

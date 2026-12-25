@@ -531,7 +531,7 @@ export const evidenceFiles = pgTable(
     uploadedAt: at("uploaded_at").notNull(),
     /** 다음에 낼 때 넣을 것인가. 낸 적 있는 파일은 지우지 않고 이것만 끈다. */
     inNextRound: boolean("in_next_round").notNull().default(true),
-    /** 계좌 증빙 표시. 규칙은 다음 계획에서 붙인다. */
+    /** 계좌 증빙(통장 사본 칸으로 올린 파일). 뒤에 바꾸지 않는다. */
     isAccountDoc: boolean("is_account_doc").notNull().default(false),
   },
   (t) => [
