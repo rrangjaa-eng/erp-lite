@@ -17,6 +17,7 @@ const facts = (over: Partial<Facts> = {}): Facts => ({
   mayPay: false,
   approvedInRound: false,
   manages: false,
+  mayApprove: false,
   mayReject: false,
   maySendBack: false,
   mayCancelApproval: false,
@@ -46,18 +47,9 @@ describe("can()", () => {
     expect(can(author, "withdraw", facts({ approvedInRound: true }))).toBe("ALREADY_APPROVED");
   });
 
-  it("approve 는 지금 차례의 자격 있는 담당자만", () => {
-    expect(can(lead, "approve", facts())).toBeNull();
-    for (const other of [author, payer, manager]) {
-      expect(can(other, "approve", facts())).toBe("FORBIDDEN");
-    }
-    const lost = facts({ current: { stepId: 1, actorId: lead.id, qualified: false } });
-    expect(can(lead, "approve", lost)).toBe("STEP_NOT_QUALIFIED");
-    expect(can(lead, "approve", facts({ current: null }))).toBe("FORBIDDEN");
-  });
-
   // 누가 할 수 있는지의 규칙은 SQL 함수(0001_guards)에 있다(test/db). 여기서는 답을 그대로 따르는지만.
   it.each([
+    ["approve", "mayApprove"],
     ["pay", "mayPay"],
     ["reject", "mayReject"],
     ["send_back", "maySendBack"],
@@ -70,6 +62,7 @@ describe("can()", () => {
 
   it.each([
     ["pay", paying({ payStep: { actorId: payer.id, qualified: false } }), payer],
+    ["approve", facts({ current: { stepId: 1, actorId: lead.id, qualified: false } }), lead],
     ["reject", facts({ current: { stepId: 1, actorId: lead.id, qualified: false } }), lead],
     ["send_back", paying({ payStep: { actorId: payer.id, qualified: false } }), payer],
   ] as const)("%s: 담당자가 자격을 잃으면 STEP_NOT_QUALIFIED", (action, f, actor) => {

@@ -54,11 +54,9 @@ export async function insertSubmitted(
     steps: PinnedStep[];
     at: Date;
     selfHandling?: boolean;
-    status?: "submitted" | "approved";
   },
 ) {
   const snapshot = (await db.transaction((tx) => loadRoutes(tx, "expense"))).at(-1)!;
-  const status = input.status ?? "submitted";
   const content = {
     title: "강의료",
     payeeName: "홍길동",
@@ -78,9 +76,8 @@ export async function insertSubmitted(
         ...content,
         docNo: await nextDocNo(tx, { now: () => input.at }),
         authorId: input.authorId,
-        status,
-        // 승인된 건의 차례는 지급 단계.
-        currentSeq: status === "submitted" ? 1 : input.steps.findIndex((s) => s.isPay) + 1,
+        status: "submitted",
+        currentSeq: 1,
         round: 1,
         createdAt: input.at,
         updatedAt: input.at,

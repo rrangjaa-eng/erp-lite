@@ -193,7 +193,6 @@ describe("ⓔ·ⓕ", () => {
         teamId: ids.team("전체"),
         at: made,
         selfHandling: true,
-        status: "approved",
         steps: [
           { actorId: z, source: "self" },
           { actorId: z, source: "self", isPay: true },

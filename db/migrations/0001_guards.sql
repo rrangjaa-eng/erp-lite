@@ -208,27 +208,34 @@ LANGUAGE sql STABLE AS $$
     AND EXISTS (SELECT 1 FROM expenses e WHERE e.id = p_expense AND e.author_id <> p_user)
 $$;
 --> statement-breakpoint
--- 그 단계에 그 결정 기록을 남길 수 있는가. 「지금 차례」는 앱의 전환 표가 먼저 본다.
+-- 그 단계에 지금 그 결정 기록을 남길 수 있는가. 누가·어느 상태에서를 여기 한 곳이 정한다(D-045).
+-- 상태는 expenses 의 status·current_seq 와 단계의 approved_by 만 본다. 기록을 읽어 알아내지 않는다.
+--   approved  : submitted 의 지금 승인 단계, 담당자
+--   rejected  : submitted 의 지금 승인 단계, 담당자 또는 관리자(지출 §4-1)
+--   sent_back : approved 의 지급 단계, 지급 담당자 또는 관리자. 살아 있는 지급이 없을 때
+--   cancelled : submitted·approved 에서 바로 앞 승인 단계, 승인한 본인. 그 회차에 지급 줄이 생긴 적 없을 때
 CREATE FUNCTION may_decide(p_step integer, p_user integer, p_kind approval_event_kind)
 RETURNS boolean LANGUAGE sql STABLE AS $$
   SELECT coalesce((SELECT CASE p_kind
-    WHEN 'approved' THEN NOT s.is_pay AND s.approved_by IS NULL AND s.actor_id = p_user
-      AND step_qualified(s.id, p_user)
+    WHEN 'approved' THEN e.status = 'submitted' AND s.seq = e.current_seq AND NOT s.is_pay
+      AND s.approved_by IS NULL AND s.actor_id = p_user AND step_qualified(s.id, p_user)
     -- 자기 건 반려는 본인 처리 담당자도 못 한다(승인 전에는 회수한다).
-    WHEN 'rejected' THEN NOT s.is_pay AND (manages_expense(p_user, s.expense_id)
-      OR (s.actor_id = p_user AND p_user <> e.author_id AND step_qualified(s.id, p_user)))
+    WHEN 'rejected' THEN e.status = 'submitted' AND s.seq = e.current_seq AND NOT s.is_pay
+      AND s.approved_by IS NULL AND (manages_expense(p_user, s.expense_id)
+        OR (s.actor_id = p_user AND p_user <> e.author_id AND step_qualified(s.id, p_user)))
     -- 작성자는 본인 처리 지급 담당일 때만(step_qualified 가 스위치·다른 사람 없음을 본다).
-    WHEN 'sent_back' THEN s.is_pay AND (manages_expense(p_user, s.expense_id)
-      OR (s.actor_id = p_user AND step_qualified(s.id, p_user)))
-    -- 승인 취소: 승인한 본인, 뒤 단계가 승인하기 전, 그 회차에 지급 줄이 생긴 적 없을 때.
-    WHEN 'cancelled' THEN p_user = s.approved_by
-      AND NOT EXISTS (SELECT 1 FROM approval_steps later
-        WHERE later.expense_id = s.expense_id AND later.round = s.round AND later.seq > s.seq
-          AND approval_step_completed(later.id))
+    WHEN 'sent_back' THEN e.status = 'approved' AND s.seq = e.current_seq AND s.is_pay
+      AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.expense_id = s.expense_id
+        AND p.round = s.round AND p.cancelled_at IS NULL)
+      AND (manages_expense(p_user, s.expense_id)
+        OR (s.actor_id = p_user AND step_qualified(s.id, p_user)))
+    -- 지금 차례 바로 앞 단계만: 다음 차례가 승인했거나 반려했으면 더는 앞 단계가 아니다.
+    WHEN 'cancelled' THEN e.status IN ('submitted', 'approved') AND s.seq = e.current_seq - 1
+      AND p_user = s.approved_by
       AND NOT EXISTS (SELECT 1 FROM payments p
         WHERE p.expense_id = s.expense_id AND p.round = s.round)
     ELSE false END
-    FROM approval_steps s JOIN expenses e ON e.id = s.expense_id
+    FROM approval_steps s JOIN expenses e ON e.id = s.expense_id AND e.round = s.round
     WHERE s.id = p_step), false)
 $$;
 --> statement-breakpoint
@@ -256,13 +263,13 @@ BEGIN
   IF NOT manages_expense(p_event.actor_id, p_step.expense_id) THEN
     RAISE EXCEPTION 'reassign needs expense.manage on another''s expense';
   END IF;
+  IF approval_step_completed(p_step.id) THEN
+    RAISE EXCEPTION 'reassign: the step is already approved';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM expenses e
       WHERE e.id = p_step.expense_id AND e.status IN ('submitted', 'approved')
         AND e.round = p_step.round AND e.current_seq = p_step.seq) THEN
     RAISE EXCEPTION 'reassign: not the current turn';
-  END IF;
-  IF approval_step_completed(p_step.id) THEN
-    RAISE EXCEPTION 'reassign: the step is already approved';
   END IF;
   -- 지급한 뒤에 지급 담당을 바꾸면 앞서 확인한 지급(may_pay)이 틀어진다.
   IF EXISTS (SELECT 1 FROM payments p WHERE p.expense_id = p_step.expense_id
@@ -281,8 +288,9 @@ BEGIN
 END;
 $$;
 --> statement-breakpoint
--- 결재 기록 하나 = 단계 상태 변경 하나. 지출결의 줄을 잡은 뒤 확인하고, 같은 자리에서 상태 칸을 고친다.
--- 그래서 같은 문장의 다음 줄과 기다리던 다른 접속은 바뀐 담당자·승인 상태를 본다(D-043).
+-- 결재 기록 하나 = 상태 변경 하나. 지출결의 줄을 잡은 뒤 확인하고, 같은 자리에서 상태 칸
+-- (단계의 actor_id·approved_by, 지출결의의 status·current_seq)을 고친다. 앱은 결정의 상태를 따로 쓰지 않는다.
+-- 그래서 기록과 상태가 갈라지지 않고, 같은 문장의 다음 줄과 기다리던 다른 접속은 바뀐 상태를 본다(D-043·D-045).
 -- 고친 뒤 기록이 빠지는 길은 막는다: 번호를 직접 주면(OVERRIDING SYSTEM VALUE) ON CONFLICT 로
 -- 줄이 건너뛰어질 수 있으므로 거부한다. DB 가 낸 번호는 이 접속의 currval 이고 아직 어느 줄에도 없다.
 CREATE FUNCTION check_decision_actor() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -312,12 +320,21 @@ BEGIN
     RAISE EXCEPTION 'only the pay step can be sent back';
   END IF;
   IF NOT may_decide(NEW.step_id, NEW.actor_id, NEW.kind) THEN
-    RAISE EXCEPTION 'only the step actor can decide, or expense.manage on another''s expense';
+    RAISE EXCEPTION 'only the step actor can decide, or expense.manage on another''s expense, at the step''s turn';
   END IF;
   IF NEW.kind = 'approved' THEN
     UPDATE approval_steps SET approved_by = NEW.actor_id WHERE id = NEW.step_id;
+    -- 지급 단계는 맨 끝이라, 다음 순번이 지급 단계면 승인이 끝난 것이다.
+    UPDATE expenses SET current_seq = step.seq + 1,
+        status = CASE WHEN EXISTS (SELECT 1 FROM approval_steps n WHERE n.expense_id = step.expense_id
+            AND n.round = step.round AND n.seq = step.seq + 1 AND n.is_pay)
+          THEN 'approved'::expense_status ELSE 'submitted'::expense_status END
+      WHERE id = step.expense_id;
   ELSIF NEW.kind = 'cancelled' THEN
     UPDATE approval_steps SET approved_by = NULL WHERE id = NEW.step_id;
+    UPDATE expenses SET current_seq = step.seq, status = 'submitted' WHERE id = step.expense_id;
+  ELSE
+    UPDATE expenses SET current_seq = NULL, status = 'rejected' WHERE id = step.expense_id;
   END IF;
   RETURN NEW;
 END;

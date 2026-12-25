@@ -22,14 +22,15 @@ export type Action = (typeof ACTIONS)[number];
 type Row = {
   /** null 은 삭제 */
   next: ExpenseStatus | null;
-  /** 마지막 결재 단계였을 때의 다음 상태 */
-  whenLast?: ExpenseStatus;
   undo?: Action;
 };
 
 const submit: Row = { next: "submitted", undo: "withdraw" };
 
-/** (지금 상태, 행동) → 다음 상태. 여기 없는 전환은 없다. 만들기는 상태가 없어 표 밖이다. */
+/**
+ * (지금 상태, 행동) → 다음 상태. 여기 없는 전환은 없다. 만들기는 상태가 없어 표 밖이다.
+ * 결재 결정(승인·반려·승인 취소·돌려보내기)의 상태 칸은 결재 기록 트리거가 고친다(0001_guards).
+ */
 export const TRANSITIONS: Record<ExpenseStatus, Partial<Record<Action, Row>>> = {
   draft: {
     edit: { next: "draft" },
@@ -40,7 +41,7 @@ export const TRANSITIONS: Record<ExpenseStatus, Partial<Record<Action, Row>>> = 
   },
   submitted: {
     withdraw: { next: "draft" },
-    approve: { next: "submitted", whenLast: "approved", undo: "cancel_approval" },
+    approve: { next: "submitted", undo: "cancel_approval" },
     reject: { next: "rejected" },
     cancel_approval: { next: "submitted" },
     reassign: { next: "submitted" },
@@ -66,35 +67,31 @@ export function lookup(status: ExpenseStatus, action: Action): Row {
   return row;
 }
 
-type Step = { id: number; seq: number; isPay: boolean };
-type Event = { id: number; stepId: number; kind: (typeof EVENT_KINDS)[number] };
+type Step = { id: number; seq: number; isPay: boolean; approvedBy: number | null };
+type Event = { stepId: number; kind: (typeof EVENT_KINDS)[number] };
 
 /**
- * 이번 회차의 단계·결정에서 권한 판정에 필요한 사실을 뽑는다. 상태와 차례는 expenses 칸이 정본이고,
- * steps 는 seq 순, events 는 id 순이어야 한다.
+ * 이번 회차의 단계에서 권한 판정에 필요한 사실을 뽑는다. 상태·차례는 expenses 칸, 승인은 단계의 칸이 정본이다.
+ * 기록은 「이번 회차에 승인한 적이 있나」(회수 규칙, D-008) 하나에만 쓴다. steps 는 seq 순이어야 한다.
  */
 export function approvalState<S extends Step>(
   expense: { status: ExpenseStatus; currentSeq: number | null },
   steps: readonly S[],
   events: readonly Event[],
 ) {
-  // 지급 단계는 맨 끝 하나라 승인 단계의 수가 곧 마지막 승인 순번이다. current 는 approved 면 지급 단계다.
-  const lastSeq = steps.filter((s) => !s.isPay).length;
+  // current 는 approved 면 지급 단계다.
   const current = steps.find((s) => s.seq === expense.currentSeq) ?? null;
   // 지급 단계는 승인이 끝난 뒤에만 차례가 온다(반려·진행 중 회차의 지급 담당자에게는 아무 권한도 없다).
   const paying = expense.status === "approved" || expense.status === "paid";
   const payStep = (paying && steps.find((s) => s.isPay)) || null;
-  // 되돌릴 수 있는 것은 직전 단계의 승인뿐(그다음 차례가 아직 손대지 않았다).
-  const undoSeq =
-    expense.status === "approved" ? lastSeq : current ? current.seq - 1 : null;
-  const undoStep = steps.find((s) => s.seq === undoSeq);
-  const last = events.filter((e) => e.stepId === undoStep?.id && e.kind === "approved").at(-1);
+  // 되돌릴 수 있는 것은 지금 차례 바로 앞 단계의 승인뿐(may_decide 와 같은 자리, 누가는 거기서 본다).
+  const undo =
+    (current && steps.find((s) => s.seq === current.seq - 1 && s.approvedBy !== null)) ?? null;
   return {
     current,
     payStep,
-    lastSeq,
     approvedInRound: events.some((e) => e.kind === "approved"),
-    undo: undoStep && last ? { seq: undoStep.seq } : null,
+    undo,
   };
 }
 

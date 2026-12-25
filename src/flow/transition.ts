@@ -107,20 +107,26 @@ export async function loadExpense(tx: Tx, who: Actor, expenseId: number) {
   const mine = new Set(qualified.map((s) => s.id));
   const turn = (step: (typeof steps)[number] | null) =>
     step && { stepId: step.id, actorId: step.actorId, qualified: mine.has(step.id) };
-  const undoStepId = roundSteps.find((s) => s.seq === state.undo?.seq)?.id;
   const may = (stepId: number | undefined, kind: (typeof approvalEvents.$inferInsert)["kind"]) =>
     sql`may_decide(${stepId ?? null}::int, ${actor.id}::int, ${kind})`;
   const [allowed] = await tx.execute<
     Pick<
       Facts,
-      "manages" | "mayPay" | "mayReject" | "maySendBack" | "mayCancelApproval" | "mayCancelPayment"
+      | "manages"
+      | "mayPay"
+      | "mayApprove"
+      | "mayReject"
+      | "maySendBack"
+      | "mayCancelApproval"
+      | "mayCancelPayment"
     >
   >(sql`select
     may_pay(${expenseId}::int, ${expense.round}::int, ${actor.id}::int) as "mayPay",
     manages_expense(${actor.id}::int, ${expenseId}::int) as "manages",
+    ${may(state.current?.id, "approved")} as "mayApprove",
     ${may(state.current?.id, "rejected")} as "mayReject",
     ${may(state.payStep?.id, "sent_back")} as "maySendBack",
-    ${may(undoStepId, "cancelled")} as "mayCancelApproval",
+    ${may(state.undo?.id, "cancelled")} as "mayCancelApproval",
     may_cancel_payment(${expenseId}::int, ${paid?.paidBy ?? null}::int, ${actor.id}::int)
       as "mayCancelPayment"`);
   const facts: Facts = {
@@ -169,7 +175,7 @@ export async function transition(
 ) {
   // 자격(stepQualified·능력)은 잠근 뒤에 읽고, 커밋까지 관리자 쓰기를 세운다.
   await lockQualifications(tx);
-  const { actor, expense: e, round, roundSteps, state, facts } = await loadExpense(
+  const { actor, expense: e, round, state, facts } = await loadExpense(
     tx,
     who,
     expenseId,
@@ -186,8 +192,13 @@ export async function transition(
   // 딸린 줄은 expenses 줄을 잠근 뒤에 쓴다.
   let write: () => PromiseLike<unknown> = async () => {};
   const extra: { paymentId?: number; removedKeys?: string[] } = {};
-  const event = (seq: number, kind: "approved" | "rejected" | "cancelled" | "sent_back", comment?: string) => {
-    const stepId = roundSteps.find((s) => s.seq === seq)!.id;
+  // 결정의 상태 칸(status·current_seq·approved_by)은 기록 트리거가 고친다. 여기서는 version 만 올려 잠근다.
+  const decide = (
+    stepId: number,
+    kind: "approved" | "rejected" | "cancelled" | "sent_back",
+    comment?: string,
+  ) => {
+    status = e.status;
     return () =>
       tx.insert(approvalEvents).values({ stepId, kind, actorId: actor.id, comment, at: now });
   };
@@ -212,26 +223,17 @@ export async function transition(
     case "submit":
       ({ patch, write } = await prepareSubmit(tx, e, clock));
       break;
-    case "approve": {
-      const seq = state.current!.seq;
-      const last = seq === state.lastSeq;
-      if (last) status = row.whenLast!;
-      // 마지막 승인 다음 순번이 지급 단계다.
-      patch = { currentSeq: seq + 1 };
-      write = event(seq, "approved");
+    case "approve":
+      write = decide(facts.current!.stepId, "approved");
       break;
-    }
     case "reject":
-      patch = { currentSeq: null };
-      write = event(state.current!.seq, "rejected", required(input.comment, "comment"));
+      write = decide(facts.current!.stepId, "rejected", required(input.comment, "comment"));
       break;
     case "send_back":
-      patch = { currentSeq: null };
-      write = event(state.current!.seq, "sent_back", required(input.reason, "reason"));
+      write = decide(state.current!.id, "sent_back", required(input.reason, "reason"));
       break;
     case "cancel_approval":
-      patch = { currentSeq: state.undo!.seq };
-      write = event(state.undo!.seq, "cancelled");
+      write = decide(state.undo!.id, "cancelled");
       break;
     case "pay": {
       const { payDate } = input;

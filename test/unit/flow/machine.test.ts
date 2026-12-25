@@ -34,10 +34,6 @@ describe("전환 표", () => {
     else expect(() => lookup(status, action)).toThrow("INVALID_STATE");
   });
 
-  it("마지막 단계 승인만 approved 가 된다", () => {
-    expect(lookup("submitted", "approve").whenLast).toBe("approved");
-  });
-
   it("되돌리기 행동은 다음 상태에서 허용되는 행동이다", () => {
     for (const status of EXPENSE_STATUSES) {
       for (const row of Object.values(TRANSITIONS[status])) {
@@ -50,52 +46,52 @@ describe("전환 표", () => {
 });
 
 const steps = [
-  { id: 11, seq: 1, isPay: false },
-  { id: 12, seq: 2, isPay: false },
-  { id: 13, seq: 3, isPay: true },
+  { id: 11, seq: 1, isPay: false, approvedBy: null },
+  { id: 12, seq: 2, isPay: false, approvedBy: null },
+  { id: 13, seq: 3, isPay: true, approvedBy: null },
 ];
-const approved = (id: number, stepId: number) =>
-  ({ id, stepId, kind: "approved" }) as const;
+/** 앞에서부터 n 단계가 승인된 결재 줄. */
+const approvedSteps = (n: number) => steps.map((s, i) => (i < n ? { ...s, approvedBy: 9 } : s));
+const approved = (stepId: number) => ({ stepId, kind: "approved" }) as const;
 
 describe("결재 진행 상황", () => {
   it("승인 전에는 첫 단계가 차례이고 되돌릴 것이 없다", () => {
     expect(approvalState({ status: "submitted", currentSeq: 1 }, steps, [])).toEqual({
       current: steps[0],
       payStep: null,
-      lastSeq: 2,
       approvedInRound: false,
       undo: null,
     });
   });
 
   it("다음 차례가 손대기 전까지 직전 승인만 되돌릴 수 있다", () => {
-    const s = approvalState({ status: "submitted", currentSeq: 2 }, steps, [approved(1, 11)]);
+    const line = approvedSteps(1);
+    const s = approvalState({ status: "submitted", currentSeq: 2 }, line, [approved(11)]);
     expect(s.approvedInRound).toBe(true);
-    expect(s.undo).toEqual({ seq: 1 });
+    expect(s.undo).toEqual(line[0]);
   });
 
   it.each([
     ["approved", 3],
     ["paid", null],
   ] as const)("%s 면 지급 단계가 잡히고 마지막 승인만 되돌린다", (status, currentSeq) => {
-    const s = approvalState({ status, currentSeq }, steps, [
-      approved(1, 11),
-      approved(2, 12),
-    ]);
-    expect(s.current).toEqual(currentSeq ? steps[2] : null);
-    expect(s.payStep).toEqual(steps[2]);
-    expect(s.undo).toEqual(status === "approved" ? { seq: 2 } : null);
+    const line = approvedSteps(2);
+    const s = approvalState({ status, currentSeq }, line, []);
+    expect(s.current).toEqual(currentSeq ? line[2] : null);
+    expect(s.payStep).toEqual(line[2]);
+    expect(s.undo).toEqual(status === "approved" ? line[1] : null);
   });
 
   it.each(["draft", "submitted", "rejected"] as const)("%s 면 지급 단계는 없다", (status) => {
-    const s = approvalState({ status, currentSeq: null }, steps, []);
+    const s = approvalState({ status, currentSeq: null }, approvedSteps(2), []);
     expect(s.payStep).toBeNull();
+    expect(s.undo).toBeNull();
   });
 
   it("승인이 취소돼도 이 회차에 승인 기록이 있었다는 것은 남는다", () => {
     const s = approvalState({ status: "submitted", currentSeq: 1 }, steps, [
-      approved(1, 11),
-      { id: 2, stepId: 11, kind: "cancelled" },
+      approved(11),
+      { stepId: 11, kind: "cancelled" },
     ]);
     expect(s.approvedInRound).toBe(true);
     expect(s.undo).toBeNull();

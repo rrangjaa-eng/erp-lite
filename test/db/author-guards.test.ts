@@ -135,7 +135,6 @@ it("DB: 맡을 다른 지급자가 있으면 작성자의 본인 지급은 거�
     ],
     at: clock.now(),
     selfHandling: true,
-    status: "approved",
   });
   await record(stepIds[0]!, u.admin.id, "approved");
   await refused(record(stepIds[1]!, u.officer.id, "sent_back"), "only the step actor");

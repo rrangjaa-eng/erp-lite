@@ -24,7 +24,8 @@ export type Facts = {
   // 아래는 DB 트리거와 같은 SQL 함수의 답이다(0001_guards). TS 에서 다시 판정하지 않는다.
   /** manages_expense: 작성자 아닌 expense.manage */
   manages: boolean;
-  /** may_decide: 지금 단계를 반려·돌려보내기, 직전 승인을 취소 */
+  /** may_decide: 지금 단계를 승인·반려·돌려보내기, 직전 승인을 취소 */
+  mayApprove: boolean;
   mayReject: boolean;
   maySendBack: boolean;
   mayCancelApproval: boolean;
@@ -64,7 +65,7 @@ export function can(actor: Actor, action: Action | "view_account", f: Facts): Er
     case "withdraw":
       return only(isAuthor) ?? (f.approvedInRound ? "ALREADY_APPROVED" : null);
     case "approve":
-      return turn(actor, f.current);
+      return f.mayApprove ? null : refusal(actor, f.current);
     case "reject":
       return f.mayReject ? null : refusal(actor, f.current);
     case "send_back":
