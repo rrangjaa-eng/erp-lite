@@ -19,12 +19,15 @@ export type Facts = {
   /** 승인이 끝난 회차의 지급 단계 */
   payStep: Turn | null;
   approvedInRound: boolean;
-  /** 되돌릴 수 있는 승인을 한 사람 */
-  undoActorId: number | null;
-  /** 이번 회차에 지급 줄이 있었는가(취소한 것 포함) */
-  payRowInRound: boolean;
-  /** 살아 있는 지급을 한 사람 */
-  paidBy: number | null;
+  // 아래는 DB 트리거와 같은 SQL 함수의 답이다(0001_guards). TS 에서 다시 판정하지 않는다.
+  /** manages_expense: 작성자 아닌 expense.manage */
+  manages: boolean;
+  /** may_decide: 지금 단계를 반려·돌려보내기, 직전 승인을 취소 */
+  mayReject: boolean;
+  maySendBack: boolean;
+  mayCancelApproval: boolean;
+  /** may_cancel_payment: 살아 있는 지급의 취소 */
+  mayCancelPayment: boolean;
 };
 
 const turn = (actor: Actor, step: Turn | null): ErrorCode | null => {
@@ -32,13 +35,14 @@ const turn = (actor: Actor, step: Turn | null): ErrorCode | null => {
   return step.qualified ? null : "STEP_NOT_QUALIFIED";
 };
 
+/** may_decide 가 거짓일 때의 이유. 담당자인데 자격을 잃은 것만 따로 알려 준다. */
+const refusal = (actor: Actor, step: Turn | null): ErrorCode => turn(actor, step) ?? "FORBIDDEN";
+
 /** 할 수 없으면 이유 코드. 상태가 맞는지는 전환 표(machine.ts)가 먼저 본다. */
 export function can(actor: Actor, action: Action | "view_account", f: Facts): ErrorCode | null {
   const isAuthor = actor.id === f.authorId;
   const has = (cap: Parameters<Actor["caps"]["has"]>[0]) => actor.caps.has(cap);
   const only = (ok: boolean) => (ok ? null : "FORBIDDEN");
-  /** 지금 차례가 아니어도 막힌 건을 풀 수 있는 사람. 자기 건은 안 된다. */
-  const manages = has("expense.manage") && !isAuthor;
 
   switch (action) {
     case "edit":
@@ -60,18 +64,18 @@ export function can(actor: Actor, action: Action | "view_account", f: Facts): Er
     case "approve":
       return turn(actor, f.current);
     case "reject":
-      return manages ? null : turn(actor, f.current);
+      return f.mayReject ? null : refusal(actor, f.current);
     case "send_back":
-      return manages ? null : turn(actor, f.payStep);
+      return f.maySendBack ? null : refusal(actor, f.payStep);
     case "reassign":
-      return only(manages && f.current !== null);
+      return only(f.manages && f.current !== null);
     case "pay":
       return turn(actor, f.payStep);
     case "cancel_approval":
       // 지급까지 갔던 회차는 결재를 거꾸로 풀지 않고 send_back 으로 새 회차를 연다.
-      return only(f.undoActorId === actor.id && !f.payRowInRound);
+      return only(f.mayCancelApproval);
     case "cancel_payment":
-      return only((f.paidBy === actor.id && has("pay")) || manages);
+      return only(f.mayCancelPayment);
     default: {
       const unknown: never = action;
       return unknown;

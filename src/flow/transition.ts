@@ -84,14 +84,10 @@ export async function loadExpense(tx: Tx, who: Actor, expenseId: number) {
     .from(approvalEvents)
     .where(inArray(approvalEvents.stepId, stepIds))
     .orderBy(asc(approvalEvents.id));
-  const paid = await tx
-    .select({
-      round: payments.round,
-      paidBy: payments.paidBy,
-      cancelledAt: payments.cancelledAt,
-    })
+  const [paid] = await tx
+    .select({ paidBy: payments.paidBy })
     .from(payments)
-    .where(eq(payments.expenseId, expenseId));
+    .where(and(eq(payments.expenseId, expenseId), isNull(payments.cancelledAt)));
   const qualified = await tx
     .select({ id: approvalSteps.id })
     .from(approvalSteps)
@@ -111,15 +107,25 @@ export async function loadExpense(tx: Tx, who: Actor, expenseId: number) {
   const mine = new Set(qualified.map((s) => s.id));
   const turn = (step: (typeof steps)[number] | null) =>
     step && { stepId: step.id, actorId: step.actorId, qualified: mine.has(step.id) };
+  const undoStepId = roundSteps.find((s) => s.seq === state.undo?.seq)?.id;
+  const may = (stepId: number | undefined, kind: (typeof approvalEvents.$inferInsert)["kind"]) =>
+    sql`may_decide(${stepId ?? null}::int, ${actor.id}::int, ${kind})`;
+  const [allowed] = await tx.execute<
+    Pick<Facts, "manages" | "mayReject" | "maySendBack" | "mayCancelApproval" | "mayCancelPayment">
+  >(sql`select
+    manages_expense(${actor.id}::int, ${expenseId}::int) as "manages",
+    ${may(state.current?.id, "rejected")} as "mayReject",
+    ${may(state.payStep?.id, "sent_back")} as "maySendBack",
+    ${may(undoStepId, "cancelled")} as "mayCancelApproval",
+    may_cancel_payment(${expenseId}::int, ${paid?.paidBy ?? null}::int, ${actor.id}::int)
+      as "mayCancelPayment"`);
   const facts: Facts = {
     authorId: expense.authorId,
     round: expense.round,
     current: turn(state.current),
     payStep: turn(state.payStep),
     approvedInRound: state.approvedInRound,
-    undoActorId: state.undo?.actorId ?? null,
-    payRowInRound: paid.some((p) => p.round === expense.round),
-    paidBy: paid.find((p) => !p.cancelledAt)?.paidBy ?? null,
+    ...allowed!,
   };
   const round = rounds.find((r) => r.round === expense.round);
   return { actor, expense, round, rounds, steps, events, roundSteps, state, facts };

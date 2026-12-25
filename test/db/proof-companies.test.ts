@@ -3,6 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { approvalEvents, approvalSteps, expenseRounds, payments } from "../../db/schema";
 import { loadActor } from "../../src/flow/access";
+import { blockedList } from "../../src/flow/blocked";
 import { adminWrite, type AdminChange } from "../../src/flow/admin";
 import { decideRequest } from "../../src/flow/admin-requests";
 import { won } from "../../src/money/types";
@@ -194,6 +195,50 @@ describe.each(COUNTER)("반례: $title", ({ key, breakIt, refused, then }) => {
       .where(eq(approvalSteps.actorId, ids.user(then.author)));
     expect(own.length).toBeGreaterThan(0);
     for (const step of own) expect(step.source).toBe("self");
+  });
+});
+
+describe("c4 혼자 회사: 승인 뒤 계좌가 틀린 것을 찾음", () => {
+  async function approvedByZ() {
+    await build("c4");
+    await setSelfHandling(t.db, true);
+    const e = await submit({ author: "Z", supply: 30_000, kind: KIND.none });
+    await approveAll(t.db, e);
+    return { e, z: await actor("Z") };
+  }
+
+  it("지급 담당인 본인이 돌려보내면 「본인 처리」로 남고, 고쳐 다시 내 지급한다", async () => {
+    const { e, z } = await approvedByZ();
+    await e.run(z, "send_back", { reason: "계좌가 틀렸어요" });
+
+    const [back] = await t.db
+      .select({
+        actorId: approvalEvents.actorId,
+        holder: approvalSteps.actorId,
+        source: approvalSteps.sourceKind,
+      })
+      .from(approvalEvents)
+      .innerJoin(approvalSteps, eq(approvalSteps.id, approvalEvents.stepId))
+      .where(eq(approvalEvents.kind, "sent_back"));
+    expect(back).toEqual({ actorId: z.id, holder: z.id, source: "self" });
+    const list = await t.db.transaction((tx) => blockedList(tx, clock));
+    expect(list.f.recentSelf).toMatchObject([{ expenseId: e.id }]);
+
+    const fixed = { ...sample, supplyKrw: won(30_000), taxKindId: KIND.none };
+    await e.run(z, "edit", { data: { ...fixed, payeeAccountNo: "99999999990000" } });
+    await e.run(z, "submit");
+    await approveAll(t.db, e);
+    await e.run(z, "pay");
+    const [paid] = await t.db.select().from(payments);
+    expect(paid).toMatchObject({ round: 2, paidBy: z.id });
+  });
+
+  it("스위치를 끄면 돌려보낼 수 없다", async () => {
+    const { e, z } = await approvedByZ();
+    await setSelfHandling(t.db, false);
+    await expect(e.run(z, "send_back", { reason: "계좌" })).rejects.toMatchObject({
+      code: "STEP_NOT_QUALIFIED",
+    });
   });
 });
 

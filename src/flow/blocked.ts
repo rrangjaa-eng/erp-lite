@@ -1,5 +1,5 @@
 /** 낼 수 없는 사람과 「결재가 막힌 곳」(설정 §6-3·§6-4). 저장하지 않고 매번 표에서 만든다. */
-import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Tx } from "../../db/client";
 import {
   adminChangeRequests,
@@ -148,14 +148,19 @@ async function soleHolders(tx: Tx) {
 
 const RECENT_DAYS = 30;
 
-/** 최근 30일에 본인이 승인하거나 지급한 건. */
+/** 최근 30일에 본인이 승인·지급했거나 지급 담당으로 돌려보낸 건. */
 async function recentSelfHandled(tx: Tx, isRecent: (at: Date) => boolean) {
-  const approved = await tx
+  const decided = await tx
     .select({ expenseId: expenses.id, at: approvalEvents.at })
     .from(approvalEvents)
     .innerJoin(approvalSteps, eq(approvalSteps.id, approvalEvents.stepId))
     .innerJoin(expenses, eq(expenses.id, approvalSteps.expenseId))
-    .where(and(eq(approvalEvents.kind, "approved"), eq(approvalEvents.actorId, expenses.authorId)));
+    .where(
+      and(
+        inArray(approvalEvents.kind, ["approved", "sent_back"]),
+        eq(approvalEvents.actorId, expenses.authorId),
+      ),
+    );
   const paid = await tx
     .select({ expenseId: expenses.id, at: payments.paidAt })
     .from(payments)
@@ -163,7 +168,7 @@ async function recentSelfHandled(tx: Tx, isRecent: (at: Date) => boolean) {
     .where(and(eq(payments.paidBy, expenses.authorId), isNull(payments.cancelledAt)));
 
   const latest = new Map<number, Date>();
-  for (const row of [...approved, ...paid].sort((a, b) => a.at.getTime() - b.at.getTime())) {
+  for (const row of [...decided, ...paid].sort((a, b) => a.at.getTime() - b.at.getTime())) {
     if (isRecent(row.at)) latest.set(row.expenseId, row.at);
   }
   return [...latest].map(([expenseId, at]) => ({ expenseId, at: at.toISOString() }));

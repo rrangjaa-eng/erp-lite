@@ -67,7 +67,7 @@ export function lookup(status: ExpenseStatus, action: Action): Row {
 }
 
 type Step = { id: number; seq: number; isPay: boolean };
-type Event = { id: number; stepId: number; actorId: number; kind: (typeof EVENT_KINDS)[number] };
+type Event = { id: number; stepId: number; kind: (typeof EVENT_KINDS)[number] };
 
 /**
  * 이번 회차의 단계·결정에서 권한 판정에 필요한 사실을 뽑는다. 상태와 차례는 expenses 칸이 정본이고,
@@ -94,7 +94,7 @@ export function approvalState<S extends Step>(
     payStep,
     lastSeq,
     approvedInRound: events.some((e) => e.kind === "approved"),
-    undo: undoStep && last ? { seq: undoStep.seq, actorId: last.actorId } : null,
+    undo: undoStep && last ? { seq: undoStep.seq } : null,
   };
 }
 

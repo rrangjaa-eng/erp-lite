@@ -178,7 +178,47 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
     WHERE s.id = p_step), false)
 $$;
 --> statement-breakpoint
--- 결정은 그 단계 담당자만. 반려·돌려보내기는 expense.manage 도 한다(막힌 건을 푸는 길).
+-- 누가 무엇을 되돌리거나 결정할 수 있는가. 앱(can)과 아래 트리거가 이 함수들만 쓴다.
+-- 관리 권한(expense.manage)은 남의 건에만 쓴다.
+CREATE FUNCTION manages_expense(p_user integer, p_expense integer) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM user_capabilities(p_user) c WHERE c.capability = 'expense.manage')
+    AND EXISTS (SELECT 1 FROM expenses e WHERE e.id = p_expense AND e.author_id <> p_user)
+$$;
+--> statement-breakpoint
+-- 그 단계에 그 결정 기록을 남길 수 있는가. 「지금 차례」는 앱의 전환 표가 먼저 본다.
+CREATE FUNCTION may_decide(p_step integer, p_user integer, p_kind approval_event_kind)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT coalesce((SELECT CASE p_kind
+    WHEN 'approved' THEN NOT s.is_pay AND s.actor_id = p_user AND step_qualified(s.id, p_user)
+    -- 자기 건 반려는 본인 처리 담당자도 못 한다(승인 전에는 회수한다).
+    WHEN 'rejected' THEN NOT s.is_pay AND (manages_expense(p_user, s.expense_id)
+      OR (s.actor_id = p_user AND p_user <> e.author_id AND step_qualified(s.id, p_user)))
+    -- 작성자는 본인 처리 지급 담당일 때만(step_qualified 가 스위치·다른 사람 없음을 본다).
+    WHEN 'sent_back' THEN s.is_pay AND (manages_expense(p_user, s.expense_id)
+      OR (s.actor_id = p_user AND step_qualified(s.id, p_user)))
+    -- 승인 취소: 승인한 본인, 뒤 단계가 승인하기 전, 그 회차에 지급 줄이 생긴 적 없을 때.
+    WHEN 'cancelled' THEN approval_step_completed(s.id)
+      AND p_user = (SELECT v.actor_id FROM approval_events v
+        WHERE v.step_id = s.id ORDER BY v.id DESC LIMIT 1)
+      AND NOT EXISTS (SELECT 1 FROM approval_steps later
+        WHERE later.expense_id = s.expense_id AND later.round = s.round AND later.seq > s.seq
+          AND approval_step_completed(later.id))
+      AND NOT EXISTS (SELECT 1 FROM payments p
+        WHERE p.expense_id = s.expense_id AND p.round = s.round)
+    ELSE false END
+    FROM approval_steps s JOIN expenses e ON e.id = s.expense_id
+    WHERE s.id = p_step), false)
+$$;
+--> statement-breakpoint
+-- 지급 취소: 지급한 사람(지금 pay) 또는 작성자 아닌 관리자.
+CREATE FUNCTION may_cancel_payment(p_expense integer, p_paid_by integer, p_user integer)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT coalesce(p_user = p_paid_by
+      AND EXISTS (SELECT 1 FROM user_capabilities(p_user) c WHERE c.capability = 'pay'), false)
+    OR manages_expense(p_user, p_expense)
+$$;
+--> statement-breakpoint
 CREATE FUNCTION check_decision_actor() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   step approval_steps;
@@ -188,16 +228,14 @@ BEGIN
     RETURN NEW;
   END IF;
   SELECT * INTO step FROM approval_steps WHERE id = NEW.step_id;
-  IF step.actor_id IS DISTINCT FROM NEW.actor_id AND NOT (
-      NEW.kind IN ('rejected', 'sent_back') AND EXISTS (
-        SELECT 1 FROM user_capabilities(NEW.actor_id) c WHERE c.capability = 'expense.manage')) THEN
-    RAISE EXCEPTION 'only the step actor can decide';
-  END IF;
   IF NEW.kind = 'approved' AND step.is_pay THEN
     RAISE EXCEPTION 'pay step cannot be approved';
   END IF;
   IF NEW.kind = 'sent_back' AND NOT step.is_pay THEN
     RAISE EXCEPTION 'only the pay step can be sent back';
+  END IF;
+  IF NOT may_decide(NEW.step_id, NEW.actor_id, NEW.kind) THEN
+    RAISE EXCEPTION 'only the step actor can decide, or expense.manage on another''s expense';
   END IF;
   RETURN NEW;
 END;
@@ -207,15 +245,16 @@ CREATE TRIGGER approval_events_actor BEFORE INSERT ON approval_events
   FOR EACH ROW EXECUTE FUNCTION check_decision_actor();
 --> statement-breakpoint
 -- 담당 바꾸기: actor_id 를 바꾸는 길은 이 기록을 넣는 것뿐이다(지출 §3-6·§4-5).
+-- AFTER 라야 한다: ON CONFLICT 로 기록이 안 들어가면 담당자도 바뀌지 않는다.
 CREATE FUNCTION apply_reassign() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   step approval_steps;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM user_capabilities(NEW.actor_id) c
-      WHERE c.capability = 'expense.manage') THEN
-    RAISE EXCEPTION 'reassign needs expense.manage';
+  -- 기록의 외래 키가 이미 이 줄을 KEY SHARE 로 잡았다. 그와 부딪히지 않는 세기로 잠근다.
+  SELECT * INTO step FROM approval_steps WHERE id = NEW.step_id FOR NO KEY UPDATE;
+  IF NOT manages_expense(NEW.actor_id, step.expense_id) THEN
+    RAISE EXCEPTION 'reassign needs expense.manage on another''s expense';
   END IF;
-  SELECT * INTO step FROM approval_steps WHERE id = NEW.step_id FOR UPDATE;
   IF NOT EXISTS (SELECT 1 FROM expenses e
       WHERE e.id = step.expense_id AND e.status IN ('submitted', 'approved')
         AND e.round = step.round AND e.current_seq = step.seq) THEN
@@ -231,11 +270,11 @@ BEGIN
     RAISE EXCEPTION 'reassign: receiver is not qualified';
   END IF;
   UPDATE approval_steps SET actor_id = NEW.to_actor_id WHERE id = step.id;
-  RETURN NEW;
+  RETURN NULL;
 END;
 $$;
 --> statement-breakpoint
-CREATE TRIGGER approval_events_reassign BEFORE INSERT ON approval_events
+CREATE TRIGGER approval_events_reassign AFTER INSERT ON approval_events
   FOR EACH ROW WHEN (NEW.kind = 'reassign') EXECUTE FUNCTION apply_reassign();
 --> statement-breakpoint
 CREATE FUNCTION check_payment() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -245,18 +284,16 @@ BEGIN
         AND s.actor_id = NEW.paid_by) THEN
     RAISE EXCEPTION 'paid_by is not the pay step actor';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM user_capabilities(NEW.paid_by) c WHERE c.capability = 'pay') THEN
+  -- 지급 자격은 앱과 같은 함수: pay, 작성자 본인이면 본인 처리 조건까지.
+  IF NOT EXISTS (SELECT 1 FROM approval_steps s
+      WHERE s.expense_id = NEW.expense_id AND s.round = NEW.round AND s.is_pay
+        AND step_qualified(s.id, NEW.paid_by)) THEN
     RAISE EXCEPTION 'paid_by cannot pay';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM approval_steps s
       WHERE s.expense_id = NEW.expense_id AND s.round = NEW.round AND NOT s.is_pay
         AND approval_step_completed(s.id)) THEN
     RAISE EXCEPTION 'the round has no approved step';
-  END IF;
-  IF EXISTS (SELECT 1 FROM expenses e
-      JOIN expense_rounds r ON r.expense_id = e.id AND r.round = NEW.round
-      WHERE e.id = NEW.expense_id AND e.author_id = NEW.paid_by AND NOT r.self_handling) THEN
-    RAISE EXCEPTION 'self payment is not allowed';
   END IF;
   RETURN NEW;
 END;
@@ -273,6 +310,10 @@ BEGIN
   IF OLD.cancelled_at IS NOT NULL
       OR to_jsonb(NEW) - cancel_columns IS DISTINCT FROM to_jsonb(OLD) - cancel_columns THEN
     RAISE EXCEPTION 'payments only allow cancelling once';
+  END IF;
+  IF NEW.cancelled_at IS NOT NULL
+      AND NOT may_cancel_payment(OLD.expense_id, OLD.paid_by, NEW.cancelled_by) THEN
+    RAISE EXCEPTION 'cancelled_by cannot cancel this payment';
   END IF;
   RETURN NEW;
 END;
