@@ -25,6 +25,7 @@ export function can(
   { allowSelf }: { allowSelf: boolean },
 ): ErrorCode | null {
   const isAuthor = actor.id === f.authorId;
+  // eslint-disable-next-line no-restricted-syntax -- 과제 10에서 지움
   const isAdmin = actor.role === "admin";
   const notSelf = allowSelf || !isAuthor;
   const only = (ok: boolean) => (ok ? null : "FORBIDDEN");
@@ -120,6 +121,7 @@ export async function findAdminIds(tx: Tx): Promise<number[]> {
 
 /** 보는 범위의 유일한 자리. 목록·상세(404)·행동 전 조회가 함께 쓴다. */
 export function visibleTo(actor: Actor): SQL | undefined {
+  // eslint-disable-next-line no-restricted-syntax -- 과제 10에서 지움
   if (actor.role === "finance" || actor.role === "admin") return undefined;
   return or(
     eq(expenses.authorId, actor.id),
@@ -132,6 +134,7 @@ export function visibleTo(actor: Actor): SQL | undefined {
 /** 결재함: 지금 내 차례인 것. */
 export function inboxFor(actor: Actor, allowSelf: boolean): SQL | undefined {
   const mine =
+    // eslint-disable-next-line no-restricted-syntax -- 과제 10에서 지움
     actor.role === "admin"
       ? sql`(${approvalSteps.approverId} = ${actor.id} or ${approvalSteps.approverId} is null)`
       : sql`${approvalSteps.approverId} = ${actor.id}`;
@@ -147,6 +150,7 @@ export function inboxFor(actor: Actor, allowSelf: boolean): SQL | undefined {
 /** 지급 대상: 승인됐고 내가 지급할 수 있는 것. can() 의 "pay" 와 같은 규칙이다. */
 export function payQueueFor(actor: Actor, allowSelf: boolean): SQL | undefined {
   const mine =
+    // eslint-disable-next-line no-restricted-syntax -- 과제 10에서 지움
     actor.role === "admin"
       ? sql`(${expenses.payerId} = ${actor.id} or ${expenses.payerId} is null)`
       : eq(expenses.payerId, actor.id);

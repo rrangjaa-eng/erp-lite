@@ -37,12 +37,20 @@ const statuses = [
   `BinaryExpression[operator=/^[!=]==?$/] > Literal[value=${STATUS}]`,
   `SwitchCase > Literal.test[value=${STATUS}]`,
 ].map((selector) => ({ selector, message: "상태 비교는 src/flow/machine.ts 에서만" }));
-const roles = [
-  {
-    selector: "BinaryExpression[operator=/^[!=]==?$/] > MemberExpression[property.name='role']",
-    message: "역할 비교는 src/flow/permissions.ts 에서만",
-  },
+// 코드는 역할 이름·id 를 보지 않고 능력만 본다(설정 §3-1). 식(===)과 drizzle 조건(eq) 둘 다 막는다.
+const compared = [
+  "BinaryExpression[operator=/^[!=]==?$/]",
+  "CallExpression[callee.name=/^(eq|ne)$/]",
 ];
+const roleName = "MemberExpression[property.name='name'][object.name=/role/i]";
+const roleId = "MemberExpression[property.name=/^roleIds?$/]";
+const roles = [
+  "BinaryExpression[operator=/^[!=]==?$/] > MemberExpression[property.name='role']",
+  ...compared.flatMap((at) => [
+    `${at}:has(> ${roleName}) > Literal`,
+    `${at}:has(> ${roleId}) > Literal[raw=/^\\d+$/]`,
+  ]),
+].map((selector) => ({ selector, message: "역할 이름·id로 판정하지 않는다(능력만)" }));
 const owned = [...statuses, ...roles];
 const syntax = (...groups) => ({ "no-restricted-syntax": ["error", ...groups.flat()] });
 
@@ -75,7 +83,6 @@ export default tseslint.config(
   { files: ["src/time.ts"], rules: syntax(casts, fallbacks, rounding, owned) },
   { files: ["src/money/**"], rules: syntax(casts, fallbacks, clock, owned) },
   { files: ["src/flow/machine.ts"], rules: syntax(casts, fallbacks, clock, rounding, roles) },
-  { files: ["src/flow/permissions.ts"], rules: syntax(casts, fallbacks, clock, rounding, statuses) },
   { files: ["test/**"], rules: syntax(casts, clock, rounding) },
   { files: ["test/helpers/clock.ts"], rules: syntax(casts, rounding) },
   { ignores: ["db/**", "src/flow/**", "test/**"], rules: imports(dbImports) },
