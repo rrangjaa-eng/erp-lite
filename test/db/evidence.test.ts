@@ -49,7 +49,7 @@ type Draft = Awaited<ReturnType<typeof draft>>;
 const make = () => draft(t.db, u.member, clock);
 const stored = () => readdir(dir);
 const detail = (id: number, actor: Actor = u.admin) =>
-  t.db.transaction((tx) => getExpense(tx, actor, id, clock));
+  t.db.transaction((tx) => getExpense(tx, actor, id));
 const file = (bytes: Uint8Array = pdf, name = "계약서.pdf") =>
   new File([bytes as BlobPart], name, { type: "text/plain" });
 const attach = (e: Draft, actor: Actor = u.member, f = file(), version = e.version) =>

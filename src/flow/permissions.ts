@@ -1,63 +1,67 @@
-import { and, eq, ne, or, sql, type SQL } from "drizzle-orm";
-import type { Tx } from "../../db/client";
-import { approvalSteps, expenses, users, type Role } from "../../db/schema";
-import { userIdsWhere } from "./access";
-import { AppError, type ErrorCode } from "./errors";
-import type { Action } from "./machine";
+import { eq, or, sql, type SQL } from "drizzle-orm";
+import { approvalSteps, expenseRounds, expenses } from "../../db/schema";
+import type { Actor } from "./access";
+import type { ErrorCode } from "./errors";
+import { IN_FLIGHT, type Action } from "./machine";
+import { stepQualified } from "./qualify";
+import { stepRound } from "./rounds";
 
-export type Actor = { id: number; role: Role };
+export type { Actor };
+
+/** 박힌 담당자와, 그 사람이 지금도 자격이 있는지(qualify.ts). */
+type Turn = { actorId: number; qualified: boolean };
 
 export type Facts = {
   authorId: number;
   round: number;
-  payerId: number | null;
-  /** 지금 차례의 단계. approverId 가 null 이면 관리자 단계. */
-  current: { approverId: number | null } | null;
+  /** 지금 차례의 승인 단계 */
+  current: (Turn & { stepId: number }) | null;
+  /** 승인이 끝난 회차의 지급 단계 */
+  payStep: Turn | null;
   approvedInRound: boolean;
   /** 되돌릴 수 있는 승인을 한 사람 */
   undoActorId: number | null;
+  /** 살아 있는 지급을 한 사람 */
+  paidBy: number | null;
+};
+
+const turn = (actor: Actor, step: Turn | null): ErrorCode | null => {
+  if (step?.actorId !== actor.id) return "FORBIDDEN";
+  return step.qualified ? null : "STEP_NOT_QUALIFIED";
 };
 
 /** 할 수 없으면 이유 코드. 상태가 맞는지는 전환 표(machine.ts)가 먼저 본다. */
-export function can(
-  actor: Actor,
-  action: Action | "view_account",
-  f: Facts,
-  { allowSelf }: { allowSelf: boolean },
-): ErrorCode | null {
+export function can(actor: Actor, action: Action | "view_account", f: Facts): ErrorCode | null {
   const isAuthor = actor.id === f.authorId;
-  // eslint-disable-next-line no-restricted-syntax -- 과제 10에서 지움
-  const isAdmin = actor.role === "admin";
-  const notSelf = allowSelf || !isAuthor;
+  const has = (cap: Parameters<Actor["caps"]["has"]>[0]) => actor.caps.has(cap);
   const only = (ok: boolean) => (ok ? null : "FORBIDDEN");
-  const isPayer = f.payerId === null ? isAdmin : actor.id === f.payerId;
 
   switch (action) {
     case "edit":
-    case "submit":
     case "attach":
     case "detach":
       return only(isAuthor);
+    case "submit":
+      return only(isAuthor && has("expense.create"));
     case "view_account":
-      // 계좌 번호 전체. 결재만 하는 사람과 finance 역할 열람자는 가린 번호만 본다.
-      return only(isAuthor || isAdmin || actor.id === f.payerId);
+      // 계좌 번호 전체. 결재만 하는 사람과 열람자는 가린 번호만 본다.
+      return only(
+        isAuthor || has("expense.view_account") || (f.payStep?.actorId === actor.id && has("pay")),
+      );
     case "delete":
       // 결재 줄과 기록은 지우지 않으므로, 낸 적 있는 초안은 남는다.
       return only(isAuthor) ?? (f.round > 0 ? "HAS_HISTORY" : null);
     case "withdraw":
       return only(isAuthor) ?? (f.approvedInRound ? "ALREADY_APPROVED" : null);
     case "approve":
-    case "reject": {
-      if (!f.current) return "FORBIDDEN";
-      const { approverId } = f.current;
-      return only(notSelf && (approverId === null ? isAdmin : actor.id === approverId));
-    }
+    case "reject":
+      return turn(actor, f.current);
+    case "pay":
+      return turn(actor, f.payStep);
     case "cancel_approval":
       return only(f.undoActorId === actor.id);
-    case "pay":
-      return only(notSelf && isPayer);
     case "cancel_payment":
-      return only(notSelf && (isPayer || isAdmin));
+      return only((f.paidBy === actor.id && has("pay")) || (has("expense.manage") && !isAuthor));
     default: {
       const unknown: never = action;
       return unknown;
@@ -65,98 +69,33 @@ export function can(
   }
 }
 
-export type RouteInput = {
-  route: readonly ("lead" | "finance")[];
-  authorId: number;
-  leadId: number | null;
-  officerId: number | null;
-  adminIds: readonly number[];
-  allowSelf: boolean;
-};
-
-type RouteStep = { role: Role; approverId: number | null };
-
-/** 제출 때 결재 줄과 지급자를 박는다(FOUNDATION 1-4). */
-export function buildRoute(input: RouteInput) {
-  const { authorId, leadId, officerId, allowSelf } = input;
-  const eligible = (userId: number) => allowSelf || userId !== authorId;
-  const adminStep: RouteStep = { role: "admin", approverId: null };
-
-  const steps: RouteStep[] = [];
-  for (const role of input.route) {
-    if (role === "lead") {
-      if (leadId === null) throw new AppError("NO_APPROVER");
-      if (eligible(leadId)) steps.push({ role, approverId: leadId });
-    } else if (officerId === null) {
-      if (!steps.includes(adminStep)) steps.push(adminStep);
-    } else if (eligible(officerId)) {
-      steps.push({ role, approverId: officerId });
-    }
-  }
-  if (steps.length === 0) steps.push(adminStep);
-
-  const hasAdmin = input.adminIds.some(eligible);
-  if (steps.includes(adminStep) && !hasAdmin) throw new AppError("NO_APPROVER");
-  const payerId = officerId !== null && eligible(officerId) ? officerId : null;
-  if (payerId === null && !hasAdmin) throw new AppError("NO_PAYER");
-  return { steps, payerId };
-}
-
-export async function findTeamLeadOf(tx: Tx, userId: number): Promise<number | null> {
-  const [lead] = await tx
-    .select({ id: users.id })
-    .from(users)
-    .where(
-      and(
-        eq(users.role, "lead"),
-        eq(users.teamId, sql`(select team_id from ${users} where id = ${userId})`),
-      ),
-    );
-  return lead ? lead.id : null;
-}
-
-export function findAdminIds(tx: Tx): Promise<number[]> {
-  return userIdsWhere(tx, eq(users.role, "admin"));
-}
-
 /** 보는 범위의 유일한 자리. 목록·상세(404)·행동 전 조회가 함께 쓴다. */
 export function visibleTo(actor: Actor): SQL | undefined {
-  // eslint-disable-next-line no-restricted-syntax -- 과제 10에서 지움
-  if (actor.role === "finance" || actor.role === "admin") return undefined;
+  if (actor.caps.has("expense.view_all") || actor.caps.has("expense.manage")) return undefined;
   return or(
     eq(expenses.authorId, actor.id),
-    eq(expenses.payerId, actor.id),
     sql`exists (select 1 from ${approvalSteps}
-      where ${approvalSteps.expenseId} = ${expenses.id} and ${approvalSteps.approverId} = ${actor.id})`,
+      where ${approvalSteps.expenseId} = ${expenses.id} and ${approvalSteps.actorId} = ${actor.id})`,
   );
 }
+
+/** 지금 회차에서 내가 박혀 있고 지금도 처리할 수 있는 단계가 있는가. */
+const myStep = (userId: number, which: SQL) =>
+  sql`exists (select 1 from ${approvalSteps}
+    join ${expenseRounds} on ${stepRound}
+    where ${approvalSteps.expenseId} = ${expenses.id} and ${approvalSteps.round} = ${expenses.round}
+      and ${which} and ${approvalSteps.actorId} = ${userId}
+      and ${stepQualified(approvalSteps, expenseRounds, expenses, userId)})`;
+
+const [SUBMITTED, APPROVED] = IN_FLIGHT;
 
 /** 결재함: 지금 내 차례인 것. */
-export function inboxFor(actor: Actor, allowSelf: boolean): SQL | undefined {
-  const mine =
-    // eslint-disable-next-line no-restricted-syntax -- 과제 10에서 지움
-    actor.role === "admin"
-      ? sql`(${approvalSteps.approverId} = ${actor.id} or ${approvalSteps.approverId} is null)`
-      : sql`${approvalSteps.approverId} = ${actor.id}`;
-  return and(
-    eq(expenses.status, "submitted"),
-    allowSelf ? undefined : ne(expenses.authorId, actor.id),
-    sql`exists (select 1 from ${approvalSteps}
-      where ${approvalSteps.expenseId} = ${expenses.id} and ${approvalSteps.round} = ${expenses.round}
-        and ${approvalSteps.seq} = ${expenses.currentSeq} and ${mine})`,
-  );
-}
+export const inboxFor = (actor: Actor) =>
+  sql`${eq(expenses.status, SUBMITTED)} and ${myStep(
+    actor.id,
+    sql`${approvalSteps.seq} = ${expenses.currentSeq}`,
+  )}`;
 
 /** 지급 대상: 승인됐고 내가 지급할 수 있는 것. can() 의 "pay" 와 같은 규칙이다. */
-export function payQueueFor(actor: Actor, allowSelf: boolean): SQL | undefined {
-  const mine =
-    // eslint-disable-next-line no-restricted-syntax -- 과제 10에서 지움
-    actor.role === "admin"
-      ? sql`(${expenses.payerId} = ${actor.id} or ${expenses.payerId} is null)`
-      : eq(expenses.payerId, actor.id);
-  return and(
-    eq(expenses.status, "approved"),
-    mine,
-    allowSelf ? undefined : ne(expenses.authorId, actor.id),
-  );
-}
+export const payQueueFor = (actor: Actor) =>
+  sql`${eq(expenses.status, APPROVED)} and ${myStep(actor.id, sql`${approvalSteps.isPay}`)}`;

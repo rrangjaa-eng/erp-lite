@@ -1,10 +1,18 @@
 /** 결재 순서를 사람으로 풀기(설정 §5-4·§7). 후보는 qualify 의 SQL 조각으로만 찾는다. */
 import { and, asc, eq, inArray, notExists, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "../../db/client";
-import { approvalEvents, approvalSteps, expenses, teams, users } from "../../db/schema";
+import {
+  approvalEvents,
+  approvalSteps,
+  expenseRounds,
+  expenses,
+  teams,
+  users,
+} from "../../db/schema";
 import { capabilitiesOf, findActiveUser, userIdsWhere } from "./access";
 import { IN_FLIGHT } from "./machine";
 import { jsonb, qualifiesForSource, selfSwitchOn, stepQualified, stepSourceHolds } from "./qualify";
+import { currentRound, stepRound } from "./rounds";
 import { loadRoutes } from "./routes";
 import type { AssigneeKind, RouteDef, SourceKind, StepDef } from "./route-types";
 
@@ -179,11 +187,17 @@ export function pendingSteps(tx: Tx, where?: SQL) {
       seq: approvalSteps.seq,
       actorId: sql<number>`${approvalSteps.actorId}`.mapWith(Number),
       actorActive: users.active,
-      qualified: stepQualified(approvalSteps, expenses, sql`${approvalSteps.actorId}`),
-      snapshot: expenses.routeSnapshot,
+      qualified: stepQualified(
+        approvalSteps,
+        expenseRounds,
+        expenses,
+        sql`${approvalSteps.actorId}`,
+      ),
+      snapshot: expenseRounds.routeSnapshot,
     })
     .from(approvalSteps)
     .innerJoin(expenses, eq(expenses.id, approvalSteps.expenseId))
+    .innerJoin(expenseRounds, stepRound)
     .innerJoin(users, eq(users.id, approvalSteps.actorId))
     .where(
       and(
@@ -210,10 +224,11 @@ export async function eligibleStepsOf(tx: Tx, actorId: number): Promise<Set<stri
   const found = new Set<string>();
   const live = await loadRoutes(tx, "expense");
   const inFlight = await tx
-    .select({ snapshot: expenses.routeSnapshot })
+    .select({ snapshot: expenseRounds.routeSnapshot })
     .from(expenses)
+    .innerJoin(expenseRounds, currentRound)
     .where(inArray(expenses.status, [...IN_FLIGHT]));
-  const snapshots = inFlight.map((r) => r.snapshot).filter((s) => s !== null);
+  const snapshots = inFlight.map((r) => r.snapshot);
 
   const actor = sql`${actorId}::int`;
   const rows = await tx.execute<{ key: string }>(sql`

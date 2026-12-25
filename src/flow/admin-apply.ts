@@ -1,10 +1,10 @@
 /** 관리자 설정 표 쓰기. 설정 표를 고치는 코드는 admin*.ts 에만 있다(설정 §8). */
-import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../../db/client";
 import {
   approvalSteps,
-  expenses,
+  expenseRounds,
   roleCapabilities,
   roles,
   routeTeams,
@@ -27,7 +27,7 @@ export const withoutCapability = <T>(tx: Tx, cap: Capability, run: (sp: Tx) => P
 
 const id = z.number().int().min(1).max(2_147_483_647);
 const version = z.number().int().min(0).max(2_147_483_647);
-const name = z
+export const nameInput = z
   .string()
   .trim()
   .min(1, "이름을 적어 주세요.")
@@ -40,7 +40,7 @@ const SCHEMAS = {
   "user:create": z.object({
     kind: z.literal("user"),
     op: z.literal("create"),
-    name,
+    name: nameInput,
     teamId: id,
     roleIds,
   }),
@@ -48,7 +48,7 @@ const SCHEMAS = {
     kind: z.literal("user"),
     op: z.literal("update"),
     ...target,
-    name: name.optional(),
+    name: nameInput.optional(),
     teamId: id.optional(),
     active: z.boolean().optional(),
   }),
@@ -56,14 +56,14 @@ const SCHEMAS = {
   "team:create": z.object({
     kind: z.literal("team"),
     op: z.literal("create"),
-    name,
+    name: nameInput,
     leadUserId: id.nullable(),
   }),
   "team:update": z.object({
     kind: z.literal("team"),
     op: z.literal("update"),
     ...target,
-    name: name.optional(),
+    name: nameInput.optional(),
     leadUserId: id.nullable().optional(),
   }),
   "team:delete": z.object({ kind: z.literal("team"), op: z.literal("delete"), ...target }),
@@ -77,7 +77,7 @@ const SCHEMAS = {
     kind: z.literal("company"),
     key: z.literal("company_name"),
     version,
-    value: name,
+    value: nameInput,
   }),
 };
 
@@ -115,12 +115,7 @@ async function findTeam(tx: Tx, teamId: number) {
 }
 
 export async function companySetting(tx: Tx, key: string) {
-  const [row] = await tx
-    .select()
-    .from(settings)
-    .where(eq(settings.key, key))
-    .orderBy(desc(settings.validFrom))
-    .limit(1);
+  const [row] = await tx.select().from(settings).where(eq(settings.key, key));
   return row;
 }
 
@@ -181,8 +176,7 @@ async function applyUser(tx: Tx, change: AdminChange & { kind: "user" }): Promis
     await findTeam(tx, change.teamId);
     const [row] = await tx
       .insert(users)
-      // 옛 role 칸은 과제 10 에서 없어진다.
-      .values({ name: change.name, teamId: change.teamId, role: "member" })
+      .values({ name: change.name, teamId: change.teamId })
       .returning();
     await setRoles(tx, row!.id, change.roleIds);
     const after = { ...userView(row!), roleIds: change.roleIds };
@@ -219,7 +213,7 @@ async function checkTeamUnused(tx: Tx, teamId: number) {
   const uses = [
     [users, users.teamId, "사람이 있는 팀은 지울 수 없어요."],
     [routeTeams, routeTeams.targetId, "이 팀을 조건으로 쓰는 결재 순서가 있어요."],
-    [expenses, expenses.submitTeamId, "지난 지출결의에 남은 팀은 지울 수 없어요."],
+    [expenseRounds, expenseRounds.teamId, "지난 지출결의에 남은 팀은 지울 수 없어요."],
     [approvalSteps, approvalSteps.sourceTeamId, "지난 지출결의에 남은 팀은 지울 수 없어요."],
   ] as const;
   for (const [table, column, message] of uses) {
@@ -264,8 +258,8 @@ async function applyCompany(tx: Tx, change: AdminChange & { kind: "company" }): 
   const next = { value: change.value, version: current + 1 };
   await tx
     .insert(settings)
-    .values({ key: change.key, validFrom: row ? row.validFrom : "1900-01-01", ...next })
-    .onConflictDoUpdate({ target: [settings.key, settings.validFrom], set: next });
+    .values({ key: change.key, ...next })
+    .onConflictDoUpdate({ target: settings.key, set: next });
   return {
     target: `company:${change.key}`,
     before: row ? { value: row.value, version: row.version } : null,

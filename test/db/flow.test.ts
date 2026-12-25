@@ -1,13 +1,14 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { approvalEvents, approvalSteps, settings, users } from "../../db/schema";
+import { approvalEvents, taxKindVersions, teams } from "../../db/schema";
+import { loadActor } from "../../src/flow/access";
 import type { Actor } from "../../src/flow/permissions";
 import { getExpense, listExpenses, listInbox } from "../../src/flow/queries";
 import { createExpense, transition } from "../../src/flow/transition";
 import { won } from "../../src/money";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb } from "../helpers/db";
-import { draft, sample } from "../helpers/flow";
+import { draft, KIND, sample } from "../helpers/flow";
 
 const clock = fixedClock("2026-12-24T03:00:00Z");
 
@@ -28,7 +29,7 @@ beforeEach(async () => {
 });
 
 const detail = (id: number, actor: Actor = u.admin) =>
-  t.db.transaction((tx) => getExpense(tx, actor, id, clock));
+  t.db.transaction((tx) => getExpense(tx, actor, id));
 
 const make = () => draft(t.db, u.member, clock);
 
@@ -48,9 +49,8 @@ describe("한 바퀴", () => {
       status: "submitted",
       currentSeq: 1,
       round: 1,
-      payerId: u.officer.id,
-      previewWithholding: 33_000,
-      previewPayable: 967_000,
+      rounds: [{ round: 1, withholding: 33_000, payable: 967_000 }],
+      amounts: { withholding: 33_000, payable: 967_000 },
     });
     await e.run(u.lead, "approve");
     expect(await detail(e.id)).toMatchObject({ status: "submitted", currentSeq: 2 });
@@ -85,8 +85,12 @@ describe("한 바퀴", () => {
     await e.run(u.officer, "approve");
 
     const done = await detail(e.id);
-    expect(done).toMatchObject({ status: "approved", round: 2, previewPayable: 483_500 });
-    expect(done.steps.map((s) => s.round)).toEqual([1, 1, 2, 2]);
+    expect(done).toMatchObject({ status: "approved", round: 2, amounts: { payable: 483_500 } });
+    expect(done.rounds.map((r) => [r.round, r.supplyKrw])).toEqual([
+      [1, 1_000_000],
+      [2, 500_000],
+    ]);
+    expect(done.steps.map((s) => s.round)).toEqual([1, 1, 1, 2, 2, 2]);
     expect(done.events.map((x) => x.kind)).toEqual(["rejected", "approved", "approved"]);
   });
 
@@ -161,13 +165,16 @@ describe("동시 처리", () => {
   });
 });
 
+const version = (kindId: number, validFrom: string, rate: number) =>
+  t.db.insert(taxKindVersions).values({
+    kindId,
+    validFrom,
+    params: { rate, unit: kindId === KIND.vat ? 1 : 10, mode: "floor", minimum: 0 },
+  });
+
 describe("날짜별 세율", () => {
   it("지급 때 지급일 세율로 다시 셈해 저장하고, 지급 뒤 금액은 payments 를 쓴다", async () => {
-    await t.db.insert(settings).values({
-      key: "withholding",
-      value: { rate: 880, unit: 10, mode: "floor", minimum: 0 },
-      validFrom: "2027-01-01",
-    });
+    await version(KIND.business, "2027-01-01", 880);
     const e = await approvedExpense();
     expect((await detail(e.id)).amounts).toMatchObject({ withholding: 33_000 });
 
@@ -176,40 +183,43 @@ describe("날짜별 세율", () => {
       transition(tx, e.id, "pay", u.officer, later, { version: e.version, payDate: "2027-01-01" }),
     );
     const done = await detail(e.id);
-    expect(done.previewWithholding).toBe(33_000);
+    expect(done.rounds[0]!.withholding).toBe(33_000);
     expect(done.amounts).toMatchObject({ withholding: 88_000, payable: 912_000 });
     expect(done.payments[0]?.taxInputs).toEqual({
-      taxRule: "withholding",
-      rate: { rate: 880, unit: 10, mode: "floor", minimum: 0 },
+      taxKindId: KIND.business,
+      taxKindName: "사업소득 3.3%",
+      method: "withholding",
+      validFrom: "2027-01-01",
+      params: { method: "withholding", rate: 880, unit: 10, mode: "floor", minimum: 0 },
+      supply: 1_000_000,
       recipients: 1,
       evidenceDate: "2026-12-01",
       payDate: "2027-01-01",
+      rateDate: "2027-01-01",
     });
     expect(done.payments[0]?.formula).toContain("8.8%");
   });
 
   it("부가세는 증빙일 세율", async () => {
-    await t.db
-      .insert(settings)
-      .values({ key: "vat", value: { rate: 1200, unit: 1, mode: "round" }, validFrom: "2026-12-10" });
-    const e = await draft(t.db, u.member, clock, { ...sample, taxRule: "vat_added" });
+    await version(KIND.vat, "2026-12-10", 1200);
+    const e = await draft(t.db, u.member, clock, { ...sample, taxKindId: KIND.vat });
     await e.run(u.member, "submit");
-    expect((await detail(e.id)).previewVat).toBe(100_000);
+    expect((await detail(e.id)).rounds[0]!.vat).toBe(100_000);
   });
 
-  it("설정이 없으면 코드 기본값으로 메우지 않고 오류", async () => {
-    await t.db.delete(settings).where(eq(settings.key, "withholding"));
+  it("세율 줄이 없으면 코드 기본값으로 메우지 않고 오류", async () => {
+    await t.db.delete(taxKindVersions).where(eq(taxKindVersions.kindId, KIND.business));
     const e = await make();
     await expect(e.run(u.member, "submit")).rejects.toMatchObject({
       code: "SETTING_INVALID",
-      field: "withholding",
+      field: "tax_kinds",
     });
   });
 
   it("부가세를 더해 상한을 넘으면 공급가 입력 오류", async () => {
     const e = await draft(t.db, u.member, clock, {
       ...sample,
-      taxRule: "vat_added",
+      taxKindId: KIND.vat,
       supplyKrw: won(1_000_000_000_000_000),
     });
     await expect(e.run(u.member, "submit")).rejects.toMatchObject({
@@ -229,18 +239,19 @@ describe("서버가 막는 것", () => {
     expect(await t.db.transaction((tx) => listExpenses(tx, u.officer))).toHaveLength(1);
   });
 
-  it("결재 전 팀장은 못 보고, 결재 줄에 박힌 뒤에는 역할이 바뀌어도 본다", async () => {
+  it("결재 전 팀장은 못 보고, 팀장이 바뀌면 박힌 사람은 자격을 잃는다", async () => {
     const e = await make();
     await expect(detail(e.id, u.lead)).rejects.toMatchObject({ code: "NOT_FOUND" });
     await e.run(u.member, "submit");
-    await t.db.update(users).set({ role: "member" }).where(eq(users.id, u.lead.id));
-    await t.db.update(users).set({ role: "lead" }).where(eq(users.id, u.other.id));
-    const demoted: Actor = { id: u.lead.id, role: "member" };
-    expect((await detail(e.id, demoted)).actions).toEqual(["approve", "reject"]);
-    await expect(e.run({ id: u.other.id, role: "lead" }, "approve")).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
-    await e.run(demoted, "approve");
+    await t.db
+      .update(teams)
+      .set({ leadUserId: u.other.id })
+      .where(eq(teams.id, u.ids.team("사업팀")));
+    expect((await detail(e.id, u.lead)).actions).toEqual([]);
+    await expect(e.run(u.lead, "approve")).rejects.toMatchObject({ code: "STEP_NOT_QUALIFIED" });
+    // 새 팀장은 박힌 담당자가 아니라 넘겨받기 전에는 보이지도 않는다.
+    const next = await loadActor(t.db, u.other.id);
+    await expect(e.run(next, "approve")).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("차례 아닌 결재자·지급자 아닌 사람은 FORBIDDEN", async () => {
@@ -257,31 +268,13 @@ describe("서버가 막는 것", () => {
     const e = await make();
     await e.run(u.member, "submit");
     const inbox = async (actor: Actor) =>
-      (await t.db.transaction((tx) => listInbox(tx, actor, clock))).map((x) => x.id);
+      (await t.db.transaction((tx) => listInbox(tx, actor))).map((x) => x.id);
     expect(await inbox(u.lead)).toEqual([e.id]);
     expect(await inbox(u.officer)).toEqual([]);
     expect(await inbox(u.admin)).toEqual([]);
     await e.run(u.lead, "approve");
     expect(await inbox(u.lead)).toEqual([]);
     expect(await inbox(u.officer)).toEqual([e.id]);
-  });
-
-  it("경영관리 담당 미지정이면 관리자가 결재·지급", async () => {
-    await t.db.update(settings).set({ value: null }).where(eq(settings.key, "finance_officer_id"));
-    const e = await make();
-    await e.run(u.member, "submit");
-    await e.run(u.lead, "approve");
-    expect(await t.db.transaction((tx) => listInbox(tx, u.admin, clock))).toHaveLength(1);
-    await expect(e.run(u.officer, "approve")).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await e.run(u.admin, "approve");
-    await e.run(u.admin, "pay");
-    const done = await detail(e.id);
-    expect(done).toMatchObject({ status: "paid", payerId: null });
-    expect(done.steps.map((s) => [s.approverRole, s.approverId])).toEqual([
-      ["lead", u.lead.id],
-      ["admin", null],
-    ]);
-    expect(await t.db.select().from(approvalSteps)).toHaveLength(2);
   });
 
   it("만들기는 작성자를 본인으로 박는다", async () => {

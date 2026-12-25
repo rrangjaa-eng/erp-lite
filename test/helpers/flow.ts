@@ -1,4 +1,7 @@
+import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
+import { approvalSteps, expenses } from "../../db/schema";
+import { loadActor } from "../../src/flow/access";
 import type { expenseInput } from "../../src/flow/input";
 import type { Action } from "../../src/flow/machine";
 import type { Actor } from "../../src/flow/permissions";
@@ -6,6 +9,9 @@ import { createExpense, transition, type TransitionInput } from "../../src/flow/
 import { won } from "../../src/money";
 import { todayKst, type Clock } from "../../src/time";
 import type { z } from "zod";
+
+/** 처음 틀의 세금 종류 순서(시험 회사는 모두 이 순서로 넣는다). */
+export const KIND = { none: 1, vat: 2, business: 3, other: 4, borne: 5 } as const;
 
 export type ExpenseData = z.output<typeof expenseInput>;
 
@@ -16,7 +22,8 @@ export const sample: ExpenseData = {
   payeeAccountNo: "12345678904821",
   payeeAccountHolder: "홍길동",
   supplyKrw: won(1_000_000),
-  taxRule: "withholding",
+  taxKindId: 3,
+  categoryId: 1,
   recipientCount: 1,
   evidenceDate: "2026-12-01",
 };
@@ -43,4 +50,23 @@ export async function draft(db: Db, author: Actor, clock: Clock, data: ExpenseDa
       version = done.version;
     },
   };
+}
+
+type Draft = Awaited<ReturnType<typeof draft>>;
+
+/** 이번 회차 결재 줄에 박힌 사람들이 차례로 승인한다. */
+export async function approveAll(db: Db, e: Draft) {
+  const steps = await db
+    .select({ actorId: approvalSteps.actorId })
+    .from(approvalSteps)
+    .innerJoin(expenses, eq(expenses.id, approvalSteps.expenseId))
+    .where(
+      and(
+        eq(expenses.id, e.id),
+        eq(approvalSteps.round, expenses.round),
+        eq(approvalSteps.isPay, false),
+      ),
+    )
+    .orderBy(asc(approvalSteps.seq));
+  for (const step of steps) await e.run(await loadActor(db, step.actorId), "approve");
 }

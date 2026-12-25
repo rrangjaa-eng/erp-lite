@@ -388,7 +388,7 @@ it("id 경계: 0·음수·소수·없는 팀 → INVALID_INPUT", ...);
 
 ### Task 10: 지금 지출 흐름을 능력·결재 순서 위로 옮기기(다리)
 
-R9(`finance_officer_id`)·R20(`allow_self_approval`)을 근원에서 지우면 제출이 쓸 결재선이 새 구조여야 하므로, **제출·승인·지급의 판정만** 새 함수로 바꾼다. 회차 표·제출본·reassign은 계획 B. 회차 근거 3칸(`selfHandling`·`submitTeamId`·`routeSnapshot`)은 지금 `expenses`에 두고 재제출 때 덮인다(R15와 같은 근원, 계획 B가 `expense_rounds`로 옮김).
+R9(`finance_officer_id`)·R20(`allow_self_approval`)을 근원에서 지우면 제출이 쓸 결재선이 새 구조여야 하므로, 제출·승인·지급의 판정을 새 함수로 바꾼다. **회차 근거는 `expenses` 임시 칸에 두지 않고, 지출 설계 §3-1·§3-3의 `expense_rounds`(덧붙이기만: 결재 대상 입력, 작성자의 제출 당시 팀, 비목, `route_snapshot`, `tax_inputs`, `self_handling`, `vat_deductibility`)·`expense_round_files`를 여기서 만든다.** `approval_steps`는 (expense_id, round)로 회차를 가리키고 `source_kind`·source id·`actor_id` 칸을 최종 모양으로 둔다. 내면 새 회차를 쓰고, 승인·지급은 `expenses`가 아니라 회차를 읽는다. reassign은 계획 B. 과제 9가 옛 흐름이 읽던 설정을 없애므로 과제 9와 10은 한 커밋으로 했다. DB 트리거는 `0001_guards.sql`: 회차·회차 파일·결재 단계 덧붙이기만, 회차마다 승인 단계 1개 이상, 작성자 담당 단계는 본인 처리뿐, 결정은 단계 담당자만, 지급은 지급 단계 담당자이고 승인 기록이 있을 때만. 구현 파일: `src/flow/{submit,rounds}.ts`(새), 처음 설치는 `src/flow/admin-setup.ts`.
 
 **Files:**
 - Modify: `db/schema.ts`(`users.role`·`roleEnum`·`users_one_lead_per_team`·`expenses.payerId`·`approvalSteps.approverRole/approverId` 삭제, `sourceKind`·`actorId` not null, 부분 unique 「(expense_id, round) 지급 단계 하나」), `db/migrations/*`(다시 만듦, `0001_guards.sql`에 불변식 트리거 추가), `src/flow/permissions.ts`, `src/flow/session.ts`, `src/flow/transition.ts`, `src/flow/queries.ts`, `src/flow/pay-many.ts`, `src/flow/evidence.ts`, `db/seed.ts`, `test/helpers/{db,flow}.ts`, 기존 `test/unit/flow/permissions.test.ts`·`test/db/*.test.ts`
@@ -397,7 +397,7 @@ R9(`finance_officer_id`)·R20(`allow_self_approval`)을 근원에서 지우면 �
 **Interfaces:**
 - Consumes: `Actor`·`loadActor`(3) · `chooseRoute`·`loadRoutes`(4) · `resolveRoute`·`stepQualified`·`readSelfHandling`(5)
 - Produces:
-  - `permissions.ts`: `type Facts = { authorId: number; round: number; current: { stepId: number; qualified: boolean } | null; payStep: { actorId: number; qualified: boolean } | null; approvedInRound: boolean; undoActorId: number | null }` · `can(actor: Actor, action: Action | "view_account", f: Facts): ErrorCode | null` — `allowSelf` 인자 삭제. approve·reject: `f.current?.qualified`(SQL `stepQualified` 값). pay: `f.payStep?.qualified`. cancel_payment: 지급한 사람(지금 `pay`) 또는 작성자 아닌 `expense.manage`. view_account: 설정 §3-5 셋(작성자 · `expense.view_account` · 이번 회차 지급 단계 actor이고 approved/paid이며 지금 `pay`) — R1. 「모든 능력이 `can()` 사례표에 나온다」 시험을 여기 둔다
+  - `permissions.ts`: `type Facts = { authorId: number; round: number; current: { stepId: number; actorId: number; qualified: boolean } | null; payStep: { actorId: number; qualified: boolean } | null; approvedInRound: boolean; undoActorId: number | null; paidBy: number | null }` · `can(actor: Actor, action: Action | "view_account", f: Facts): ErrorCode | null` — `allowSelf` 인자 삭제. approve·reject: `f.current?.qualified`(SQL `stepQualified` 값). pay: `f.payStep?.qualified`. cancel_payment: 지급한 사람(지금 `pay`) 또는 작성자 아닌 `expense.manage`. view_account: 설정 §3-5 셋(작성자 · `expense.view_account` · 이번 회차 지급 단계 actor이고 approved/paid이며 지금 `pay`) — R1. 「모든 능력이 `can()` 사례표에 나온다」 시험을 여기 둔다
   - `visibleTo(actor: Actor): SQL | undefined` — `expense.view_all` 또는 `expense.manage` → 전체, 아니면 작성자·이번/지난 회차 단계 actor(R8의 상태·회차 조건은 계획 B)
   - `inboxFor(actor)`·`payQueueFor(actor)` — 둘 다 `stepQualified(..., actor.id)` 한 조각(R3)
   - `buildRoute`·`findTeamLeadOf`·`findAdminIds` 삭제
@@ -522,20 +522,18 @@ unit permissions.test.ts: `Actor`를 `{ id, caps: new Set([...]) }`로, `"모든
 
 ## 계획 B로 미루는 것
 
-| R | 이유 |
+| R·항목 | 남은 것 |
 |---|---|
-| R2·R17 | 회차별 파일(`expense_round_files`)·회차 단위 한도 |
-| R4·R15 | 제출본 표 `expense_rounds`(계획 A는 회차 근거 3칸을 `expenses`에 임시로 둠) |
-| R5·R6·R14·R18 | 지급 줄 공급가·금액 변환 한 쌍·`WonTotal` |
 | R8 | 보는 범위의 상태·회차 조건(계획 A는 능력 기준만) |
 | R11 | 업로드 한도 상수 한 벌 |
 | R13 | `doc_no` |
 | R16 | 증빙 쓰기 순서 |
-| R20 일부 | reassign(넘겨받기)·`sent_back`, 스위치 사본을 회차에 |
+| R18 | 지급 목록 합계 `WonTotal` |
+| R20 일부 | reassign(넘겨받기)·`sent_back`, `approval_events`의 from/to 담당자 |
 | R21 | 지급 때 예상 금액 확인 |
-| R1·R3·R9 일부 | 계획 A가 근원(지급 단계·한 조각·active)을 고치고, 회차 표로 옮기는 일만 계획 B |
+| 그 밖 | `set_vat_deductibility` 행동(칸은 있고 늘 「미정」) · 뺀 증빙 다시 넣기 · 계좌 증빙 규칙(`is_account_doc` 칸만 있음) · 승인 뒤 `current_seq`를 지급 단계로 · 지급 취소 뒤 `cancel_approval` 규칙 · `expense.manage`의 반려 · `payments`는 취소 칸만 고치게 하는 트리거 |
 
-계획 A에서 근원을 고치는 것: **R1**(지급 담당을 회차 지급 단계로, view_account 한 곳) · **R3**(`stepQualified` 한 조각) · **R7**(덧붙이기만 트리거) · **R9**(`finance_officer_id` 삭제, active) · **R10**(운영에서 개발 로그인 거부) · **R12**(시험 세율 글자 고정) · **R19**(세션 active) · **R20**(옛 `allow_self_approval` 삭제, 본인 처리 스위치·승인/지급 분리·행동 때 다시 확인).
+계획 A에서 근원을 고친 것: **R1**(지급 담당은 회차 지급 단계, view_account 한 곳) · **R2·R17**(`expense_round_files`, 낸 적 있는 파일은 남기고 다음 회차에서만 뺌, 한도는 다음 회차 기준) · **R3**(`stepQualified` 한 조각) · **R4·R15**(회차 제출본) · **R5**(`tax_inputs`에 공급가·값, 다시 셈 시험) · **R6·R14**(금액 칸 한 벌·지급 목록은 회차를 읽음) · **R7**(덧붙이기만 트리거) · **R9**(`finance_officer_id` 삭제, active) · **R10**(운영에서 개발 로그인 거부) · **R12**(시험 세율 글자 고정) · **R19**(세션 active) · **R20 일부**(옛 `allow_self_approval` 삭제, 본인 처리 스위치·승인/지급 분리·행동 때 다시 확인·회차에 사본).
 
 ## 사용자 승인 필요
 
@@ -544,7 +542,7 @@ unit permissions.test.ts: `Actor`를 `{ id, caps: new Set([...]) }`로, `"모든
 
 ## 설계와 어긋나거나 모순인 곳(실행 전 확인)
 
-1. **범위**: 「제출·승인·지급 다시 잇기는 계획 B」인데, R9·R20을 근원에서 고치면(옛 설정 키 삭제) 제출이 새 결재선을 써야 한다 → 과제 10에 「판정만 바꾸는 다리」를 넣었다. 회차 근거는 `expenses` 임시 칸(계획 B에서 옮김).
+1. **범위**: 「제출·승인·지급 다시 잇기는 계획 B」인데, R9·R20을 근원에서 고치면(옛 설정 키 삭제) 제출이 새 결재선을 써야 한다 → 과제 10에서 다시 잇고, 회차 표도 임시 칸 없이 함께 만들었다. 회차의 금액 칸 이름은 설계의 `preview_*` 대신 `payments`와 같은 `vat`·`withholding`·`company_borne`·`payable`·`formula`(한 벌).
 2. **settings 모양**: 지출 §3-1은 `(key, valid_from)` PK인데, 세율이 `tax_kind_versions`로 옮겨(설정 §9) 날짜별 값이 필요 없어 `key` PK + `version`으로 바꿨다.
 3. **캡처와 R10**: CLAUDE.md §4는 `CI=true` 운영 빌드에서 화면 확인을 하라는데, R10은 운영 빌드에서 개발 로그인을 막는다 → 운영 빌드로는 로그인한 화면을 못 찍는다. 이 계획은 개발 서버로 찍는다. 실제 로그인이 생기면 풀린다.
 4. **관리자 쓰기 종류**: 설정 §8은 12종류인데, 계획 A는 첫 화면에 필요한 `user·grant·team·company·setup·recover·request·request_decision`만 만든다. `role·route·category·tax`는 그 화면과 함께.

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { approvalSteps, expenses, teams, userRoles, users } from "../../db/schema";
+import { approvalSteps, expenseRounds, expenses, teams, userRoles, users } from "../../db/schema";
 import { stepQualified } from "../../src/flow/qualify";
 import { chooseRoute, loadRoutes } from "../../src/flow/routes";
 import { readSelfHandling, resolveRoute, type Resolution } from "../../src/flow/resolve";
@@ -193,9 +193,10 @@ describe("stepQualified", () => {
 
   const qualified = async (stepId: number, userId: number) => {
     const [row] = await t.db
-      .select({ ok: stepQualified(approvalSteps, expenses, userId) })
+      .select({ ok: stepQualified(approvalSteps, expenseRounds, expenses, userId) })
       .from(approvalSteps)
       .innerJoin(expenses, eq(expenses.id, approvalSteps.expenseId))
+      .innerJoin(expenseRounds, eq(expenseRounds.expenseId, approvalSteps.expenseId))
       .where(eq(approvalSteps.id, stepId));
     return row!.ok;
   };
@@ -223,7 +224,7 @@ describe("stepQualified", () => {
     const addKeeper = async () => {
       const [w] = await t.db
         .insert(users)
-        .values({ name: "W", teamId: ids.team("전체"), role: "member" })
+        .values({ name: "W", teamId: ids.team("전체") })
         .returning();
       await t.db.insert(userRoles).values({ userId: w!.id, roleId: ids.role("경영관리") });
       return w!.id;
@@ -244,9 +245,8 @@ describe("stepQualified", () => {
       expect(await qualified(approve!, ids.user("Z"))).toBe(false);
       expect(await qualified(pay!, ids.user("Z"))).toBe(false);
     });
-    it("스위치가 꺼진 채 낸 회차는 뒤에 켜도 안 된다", async () => {
-      const [approve] = await own(false);
-      expect(await qualified(approve!, ids.user("Z"))).toBe(false);
+    it("스위치가 꺼진 채 낸 회차에는 본인 처리 단계를 둘 수 없다", async () => {
+      await expect(own(false)).rejects.toThrow();
     });
     it("맡을 다른 사람이 생기면 본인은 안 되고 그 사람이 된다", async () => {
       const [approve, pay] = await own();

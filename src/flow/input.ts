@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { TAX_RULES } from "../../db/schema";
 import {
   ACCOUNT_NO_PATTERN,
   EVIDENCE_MAX_BYTES,
@@ -28,7 +27,8 @@ export const expenseInput = z.object({
   payeeAccountNo: z.string().trim().regex(new RegExp(ACCOUNT_NO_PATTERN)),
   payeeAccountHolder: text,
   supplyKrw: integer(0, MAX_WON).transform(won),
-  taxRule: z.enum(TAX_RULES),
+  taxKindId: id,
+  categoryId: id,
   recipientCount: integer(1, MAX_RECIPIENTS),
   evidenceDate: z.iso.date(),
 });

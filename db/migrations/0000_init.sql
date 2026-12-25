@@ -4,10 +4,10 @@ CREATE TYPE "public"."capability" AS ENUM('expense.create', 'expense.view_all', 
 CREATE TYPE "public"."document_type" AS ENUM('expense');--> statement-breakpoint
 CREATE TYPE "public"."approval_event_kind" AS ENUM('approved', 'rejected', 'cancelled');--> statement-breakpoint
 CREATE TYPE "public"."admin_request_status" AS ENUM('pending', 'approved', 'rejected', 'expired');--> statement-breakpoint
-CREATE TYPE "public"."role" AS ENUM('member', 'lead', 'finance', 'admin');--> statement-breakpoint
 CREATE TYPE "public"."source_kind" AS ENUM('team_lead', 'role', 'person', 'backup', 'pay_fallback', 'self');--> statement-breakpoint
 CREATE TYPE "public"."expense_status" AS ENUM('draft', 'submitted', 'approved', 'rejected', 'paid');--> statement-breakpoint
 CREATE TYPE "public"."tax_rule" AS ENUM('none', 'vat_added', 'withholding', 'company_borne');--> statement-breakpoint
+CREATE TYPE "public"."vat_deductibility" AS ENUM('deductible', 'non_deductible', 'undetermined');--> statement-breakpoint
 CREATE TABLE "admin_change_requests" (
 	"id" integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "admin_change_requests_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
 	"requested_by" integer NOT NULL,
@@ -62,16 +62,13 @@ CREATE TABLE "approval_steps" (
 	"expense_id" integer NOT NULL,
 	"round" integer NOT NULL,
 	"seq" integer NOT NULL,
-	"approver_role" "role" NOT NULL,
-	"approver_id" integer,
-	"is_pay" boolean DEFAULT false NOT NULL,
-	"source_kind" "source_kind",
+	"is_pay" boolean NOT NULL,
+	"source_kind" "source_kind" NOT NULL,
 	"source_team_id" integer,
 	"source_role_id" integer,
 	"source_user_id" integer,
-	"actor_id" integer,
-	CONSTRAINT "approval_steps_order" UNIQUE("expense_id","round","seq"),
-	CONSTRAINT "approval_steps_approver_pinned" CHECK (("approval_steps"."approver_role" = 'admin') = ("approval_steps"."approver_id" is null))
+	"actor_id" integer NOT NULL,
+	CONSTRAINT "approval_steps_order" UNIQUE("expense_id","round","seq")
 );
 --> statement-breakpoint
 CREATE TABLE "evidence_files" (
@@ -84,6 +81,8 @@ CREATE TABLE "evidence_files" (
 	"storage_key" text NOT NULL,
 	"uploaded_by" integer NOT NULL,
 	"uploaded_at" timestamp with time zone NOT NULL,
+	"in_next_round" boolean DEFAULT true NOT NULL,
+	"is_account_doc" boolean DEFAULT false NOT NULL,
 	CONSTRAINT "evidence_files_storage_key_unique" UNIQUE("storage_key"),
 	CONSTRAINT "evidence_files_size_range" CHECK ("evidence_files"."size_bytes" between 1 and 10485760)
 );
@@ -96,6 +95,48 @@ CREATE TABLE "expense_categories" (
 	CONSTRAINT "expense_categories_name_unique" UNIQUE("name")
 );
 --> statement-breakpoint
+CREATE TABLE "expense_round_files" (
+	"expense_id" integer NOT NULL,
+	"round" integer NOT NULL,
+	"file_id" integer NOT NULL,
+	CONSTRAINT "expense_round_files_expense_id_round_file_id_pk" PRIMARY KEY("expense_id","round","file_id")
+);
+--> statement-breakpoint
+CREATE TABLE "expense_rounds" (
+	"expense_id" integer NOT NULL,
+	"round" integer NOT NULL,
+	"submitted_at" timestamp with time zone NOT NULL,
+	"title" text NOT NULL,
+	"payee_name" text NOT NULL,
+	"payee_bank" text NOT NULL,
+	"payee_account_no" text NOT NULL,
+	"payee_account_holder" text NOT NULL,
+	"supply_krw" bigint NOT NULL,
+	"tax_kind_id" integer NOT NULL,
+	"category_id" integer NOT NULL,
+	"recipient_count" integer NOT NULL,
+	"evidence_date" date NOT NULL,
+	"vat_deductibility" "vat_deductibility" DEFAULT 'undetermined' NOT NULL,
+	"category_name" text NOT NULL,
+	"team_id" integer NOT NULL,
+	"team_name" text NOT NULL,
+	"self_handling" boolean NOT NULL,
+	"vat" bigint NOT NULL,
+	"withholding" bigint NOT NULL,
+	"company_borne" bigint NOT NULL,
+	"payable" bigint NOT NULL,
+	"tax_inputs" jsonb NOT NULL,
+	"formula" text NOT NULL,
+	"route_snapshot" jsonb NOT NULL,
+	CONSTRAINT "expense_rounds_expense_id_round_pk" PRIMARY KEY("expense_id","round"),
+	CONSTRAINT "expense_rounds_supply_krw_range" CHECK ("expense_rounds"."supply_krw" between 0 and 1000000000000000),
+	CONSTRAINT "expense_rounds_vat_range" CHECK ("expense_rounds"."vat" between 0 and 1000000000000000),
+	CONSTRAINT "expense_rounds_withholding_range" CHECK ("expense_rounds"."withholding" between 0 and 1000000000000000),
+	CONSTRAINT "expense_rounds_company_borne_range" CHECK ("expense_rounds"."company_borne" between 0 and 1000000000000000),
+	CONSTRAINT "expense_rounds_payable_range" CHECK ("expense_rounds"."payable" between 0 and 1000000000000000),
+	CONSTRAINT "expense_rounds_payee_account_no_digits" CHECK ("expense_rounds"."payee_account_no" ~ '^[0-9]{6,20}$')
+);
+--> statement-breakpoint
 CREATE TABLE "expenses" (
 	"id" integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "expenses_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
 	"author_id" integer NOT NULL,
@@ -105,34 +146,20 @@ CREATE TABLE "expenses" (
 	"payee_account_no" text NOT NULL,
 	"payee_account_holder" text NOT NULL,
 	"supply_krw" bigint NOT NULL,
-	"tax_rule" "tax_rule" NOT NULL,
+	"tax_kind_id" integer NOT NULL,
+	"category_id" integer NOT NULL,
 	"recipient_count" integer NOT NULL,
 	"evidence_date" date NOT NULL,
+	"vat_deductibility" "vat_deductibility" DEFAULT 'undetermined' NOT NULL,
 	"status" "expense_status" NOT NULL,
 	"current_seq" integer,
 	"version" integer DEFAULT 1 NOT NULL,
 	"round" integer DEFAULT 0 NOT NULL,
-	"payer_id" integer,
-	"category_id" integer,
-	"tax_kind_id" integer,
-	"self_handling" boolean,
-	"submit_team_id" integer,
-	"route_snapshot" jsonb,
-	"preview_vat" bigint,
-	"preview_withholding" bigint,
-	"preview_company_borne" bigint,
-	"preview_payable" bigint,
-	"preview_formula" text,
-	"submitted_at" timestamp with time zone,
 	"created_at" timestamp with time zone NOT NULL,
 	"updated_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "expenses_supply_krw_range" CHECK ("expenses"."supply_krw" between 0 and 1000000000000000),
-	CONSTRAINT "expenses_preview_vat_range" CHECK ("expenses"."preview_vat" between 0 and 1000000000000000),
-	CONSTRAINT "expenses_preview_withholding_range" CHECK ("expenses"."preview_withholding" between 0 and 1000000000000000),
-	CONSTRAINT "expenses_preview_company_borne_range" CHECK ("expenses"."preview_company_borne" between 0 and 1000000000000000),
-	CONSTRAINT "expenses_preview_payable_range" CHECK ("expenses"."preview_payable" between 0 and 1000000000000000),
 	CONSTRAINT "expenses_payee_account_no_digits" CHECK ("expenses"."payee_account_no" ~ '^[0-9]{6,20}$'),
-	CONSTRAINT "expenses_submitted_at_kept" CHECK ("expenses"."status" = 'draft' or "expenses"."submitted_at" is not null),
+	CONSTRAINT "expenses_round_kept" CHECK ("expenses"."status" = 'draft' or "expenses"."round" > 0),
 	CONSTRAINT "expenses_recipient_count_positive" CHECK ("expenses"."recipient_count" >= 1),
 	CONSTRAINT "expenses_seq_only_submitted" CHECK (("expenses"."status" = 'submitted') = ("expenses"."current_seq" is not null))
 );
@@ -140,6 +167,7 @@ CREATE TABLE "expenses" (
 CREATE TABLE "payments" (
 	"id" integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "payments_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
 	"expense_id" integer NOT NULL,
+	"round" integer NOT NULL,
 	"vat" bigint NOT NULL,
 	"withholding" bigint NOT NULL,
 	"company_borne" bigint NOT NULL,
@@ -147,9 +175,6 @@ CREATE TABLE "payments" (
 	"tax_inputs" jsonb NOT NULL,
 	"formula" text NOT NULL,
 	"pay_date" date NOT NULL,
-	"payee_bank" text NOT NULL,
-	"payee_account_no" text NOT NULL,
-	"payee_account_holder" text NOT NULL,
 	"paid_at" timestamp with time zone NOT NULL,
 	"paid_by" integer NOT NULL,
 	"cancelled_at" timestamp with time zone,
@@ -159,7 +184,6 @@ CREATE TABLE "payments" (
 	CONSTRAINT "payments_withholding_range" CHECK ("payments"."withholding" between 0 and 1000000000000000),
 	CONSTRAINT "payments_company_borne_range" CHECK ("payments"."company_borne" between 0 and 1000000000000000),
 	CONSTRAINT "payments_payable_range" CHECK ("payments"."payable" between 0 and 1000000000000000),
-	CONSTRAINT "payments_payee_account_no_digits" CHECK ("payments"."payee_account_no" ~ '^[0-9]{6,20}$'),
 	CONSTRAINT "payments_cancel_all_or_none" CHECK (num_nulls("payments"."cancelled_at", "payments"."cancelled_by", "payments"."cancel_reason") in (0, 3))
 );
 --> statement-breakpoint
@@ -208,11 +232,9 @@ CREATE TABLE "route_teams" (
 );
 --> statement-breakpoint
 CREATE TABLE "settings" (
-	"key" text NOT NULL,
-	"value" jsonb,
-	"valid_from" date NOT NULL,
-	"version" integer DEFAULT 1 NOT NULL,
-	CONSTRAINT "settings_key_valid_from_pk" PRIMARY KEY("key","valid_from")
+	"key" text PRIMARY KEY NOT NULL,
+	"value" jsonb NOT NULL,
+	"version" integer DEFAULT 1 NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "tax_kind_versions" (
@@ -249,7 +271,6 @@ CREATE TABLE "users" (
 	"id" integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "users_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
 	"name" text NOT NULL,
 	"team_id" integer NOT NULL,
-	"role" "role" NOT NULL,
 	"active" boolean DEFAULT true NOT NULL,
 	"version" integer DEFAULT 1 NOT NULL
 );
@@ -259,22 +280,25 @@ ALTER TABLE "admin_change_requests" ADD CONSTRAINT "admin_change_requests_decide
 ALTER TABLE "admin_events" ADD CONSTRAINT "admin_events_actor_id_users_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "approval_events" ADD CONSTRAINT "approval_events_step_id_approval_steps_id_fk" FOREIGN KEY ("step_id") REFERENCES "public"."approval_steps"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "approval_events" ADD CONSTRAINT "approval_events_actor_id_users_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "approval_steps" ADD CONSTRAINT "approval_steps_expense_id_expenses_id_fk" FOREIGN KEY ("expense_id") REFERENCES "public"."expenses"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "approval_steps" ADD CONSTRAINT "approval_steps_approver_id_users_id_fk" FOREIGN KEY ("approver_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "approval_steps" ADD CONSTRAINT "approval_steps_source_team_id_teams_id_fk" FOREIGN KEY ("source_team_id") REFERENCES "public"."teams"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "approval_steps" ADD CONSTRAINT "approval_steps_source_role_id_roles_id_fk" FOREIGN KEY ("source_role_id") REFERENCES "public"."roles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "approval_steps" ADD CONSTRAINT "approval_steps_source_user_id_users_id_fk" FOREIGN KEY ("source_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "approval_steps" ADD CONSTRAINT "approval_steps_actor_id_users_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "approval_steps" ADD CONSTRAINT "approval_steps_round" FOREIGN KEY ("expense_id","round") REFERENCES "public"."expense_rounds"("expense_id","round") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "evidence_files" ADD CONSTRAINT "evidence_files_expense_id_expenses_id_fk" FOREIGN KEY ("expense_id") REFERENCES "public"."expenses"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "evidence_files" ADD CONSTRAINT "evidence_files_uploaded_by_users_id_fk" FOREIGN KEY ("uploaded_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "expense_round_files" ADD CONSTRAINT "expense_round_files_file_id_evidence_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."evidence_files"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "expense_round_files" ADD CONSTRAINT "expense_round_files_round" FOREIGN KEY ("expense_id","round") REFERENCES "public"."expense_rounds"("expense_id","round") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "expense_rounds" ADD CONSTRAINT "expense_rounds_expense_id_expenses_id_fk" FOREIGN KEY ("expense_id") REFERENCES "public"."expenses"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "expense_rounds" ADD CONSTRAINT "expense_rounds_tax_kind_id_tax_kinds_id_fk" FOREIGN KEY ("tax_kind_id") REFERENCES "public"."tax_kinds"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "expense_rounds" ADD CONSTRAINT "expense_rounds_category_id_expense_categories_id_fk" FOREIGN KEY ("category_id") REFERENCES "public"."expense_categories"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "expense_rounds" ADD CONSTRAINT "expense_rounds_team_id_teams_id_fk" FOREIGN KEY ("team_id") REFERENCES "public"."teams"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "expenses" ADD CONSTRAINT "expenses_author_id_users_id_fk" FOREIGN KEY ("author_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "expenses" ADD CONSTRAINT "expenses_payer_id_users_id_fk" FOREIGN KEY ("payer_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "expenses" ADD CONSTRAINT "expenses_category_id_expense_categories_id_fk" FOREIGN KEY ("category_id") REFERENCES "public"."expense_categories"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "expenses" ADD CONSTRAINT "expenses_tax_kind_id_tax_kinds_id_fk" FOREIGN KEY ("tax_kind_id") REFERENCES "public"."tax_kinds"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "expenses" ADD CONSTRAINT "expenses_submit_team_id_teams_id_fk" FOREIGN KEY ("submit_team_id") REFERENCES "public"."teams"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "payments" ADD CONSTRAINT "payments_expense_id_expenses_id_fk" FOREIGN KEY ("expense_id") REFERENCES "public"."expenses"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "expenses" ADD CONSTRAINT "expenses_category_id_expense_categories_id_fk" FOREIGN KEY ("category_id") REFERENCES "public"."expense_categories"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "payments" ADD CONSTRAINT "payments_paid_by_users_id_fk" FOREIGN KEY ("paid_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "payments" ADD CONSTRAINT "payments_cancelled_by_users_id_fk" FOREIGN KEY ("cancelled_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "payments" ADD CONSTRAINT "payments_round" FOREIGN KEY ("expense_id","round") REFERENCES "public"."expense_rounds"("expense_id","round") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "role_capabilities" ADD CONSTRAINT "role_capabilities_role_id_roles_id_fk" FOREIGN KEY ("role_id") REFERENCES "public"."roles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "route_categories" ADD CONSTRAINT "route_categories_route_id_approval_routes_id_fk" FOREIGN KEY ("route_id") REFERENCES "public"."approval_routes"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "route_categories" ADD CONSTRAINT "route_categories_category_id_expense_categories_id_fk" FOREIGN KEY ("category_id") REFERENCES "public"."expense_categories"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -292,7 +316,7 @@ ALTER TABLE "user_roles" ADD CONSTRAINT "user_roles_role_id_roles_id_fk" FOREIGN
 ALTER TABLE "users" ADD CONSTRAINT "users_team_id_teams_id_fk" FOREIGN KEY ("team_id") REFERENCES "public"."teams"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "approval_routes_priority" ON "approval_routes" USING btree ("document_type","priority") WHERE "approval_routes"."archived_at" is null;--> statement-breakpoint
 CREATE UNIQUE INDEX "approval_routes_one_default" ON "approval_routes" USING btree ("document_type") WHERE "approval_routes"."priority" is null and "approval_routes"."archived_at" is null;--> statement-breakpoint
+CREATE UNIQUE INDEX "approval_steps_one_pay" ON "approval_steps" USING btree ("expense_id","round") WHERE "approval_steps"."is_pay";--> statement-breakpoint
 CREATE INDEX "evidence_files_expense" ON "evidence_files" USING btree ("expense_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "payments_one_active" ON "payments" USING btree ("expense_id") WHERE "payments"."cancelled_at" is null;--> statement-breakpoint
-CREATE UNIQUE INDEX "route_steps_one_pay" ON "route_steps" USING btree ("route_id") WHERE "route_steps"."is_pay";--> statement-breakpoint
-CREATE UNIQUE INDEX "users_one_lead_per_team" ON "users" USING btree ("team_id") WHERE "users"."role" = 'lead';
+CREATE UNIQUE INDEX "route_steps_one_pay" ON "route_steps" USING btree ("route_id") WHERE "route_steps"."is_pay";

@@ -3,18 +3,19 @@ import { exactText, rateText, roundText, wonText } from "./formula";
 import { roundFraction, type RoundMode, type RoundUnit } from "./round";
 import { MoneyError, won, type Bp, type Won } from "./types";
 
-export type TaxRule = "none" | "vat_added" | "withholding" | "company_borne";
-
 type RateRule = { rate: Bp; unit: RoundUnit; mode: RoundMode };
 
-/** 기준일에 맞게 이미 고른 세율. 날짜 고르기는 부르는 쪽 일이다. */
-export type Rates = {
-  vat: RateRule;
-  withholding: RateRule & { minimum: Won };
-  companyBorne: RateRule & { method: "gross_up" | "flat"; exemptPerPerson: Won };
-};
+/** 기준일에 맞게 이미 고른, 세금 종류 하나의 값. 날짜 고르기는 부르는 쪽 일이다. */
+export type TaxParams =
+  | { method: "none" }
+  | ({ method: "vat_added" } & RateRule)
+  | ({ method: "withholding"; minimum: Won } & RateRule)
+  | ({ method: "company_borne"; calc: "gross_up" | "flat"; exemptPerPerson: Won } & RateRule);
 
-export type TaxInput = { supply: Won; rule: TaxRule; recipients: number };
+export type TaxRule = TaxParams["method"];
+type ParamsOf<M extends TaxRule> = Extract<TaxParams, { method: M }>;
+
+export type TaxInput = { supply: Won; recipients: number };
 
 export type TaxResult = {
   vat: Won;
@@ -44,7 +45,7 @@ function ofSupply(supply: Won, rule: RateRule) {
   return rounded(left, BigInt(supply) * BigInt(rule.rate), BASE, rule);
 }
 
-function vatAdded(supply: Won, rule: Rates["vat"]): TaxResult {
+function vatAdded(supply: Won, rule: ParamsOf<"vat_added">): TaxResult {
   const { amount, text } = ofSupply(supply, rule);
   const vat = won(Number(amount));
   const payable = won(supply + vat);
@@ -52,7 +53,7 @@ function vatAdded(supply: Won, rule: Rates["vat"]): TaxResult {
   return result(supply, formula, { vat, payable });
 }
 
-function withheld(supply: Won, rule: Rates["withholding"]): TaxResult {
+function withheld(supply: Won, rule: ParamsOf<"withholding">): TaxResult {
   const { amount, text } = ofSupply(supply, rule);
   const waived = amount < BigInt(rule.minimum);
   const withholding = won(waived ? 0 : Number(amount));
@@ -63,13 +64,13 @@ function withheld(supply: Won, rule: Rates["withholding"]): TaxResult {
 }
 
 /** 한 사람 몫의 대납 세액. 면제 판정은 방식과 무관하게 몫×10000 ≤ 기준×(10000−세율). */
-function perPerson(share: bigint, rule: Rates["companyBorne"]) {
+function perPerson(share: bigint, rule: ParamsOf<"company_borne">) {
   const rate = BigInt(rule.rate);
   if (share * BASE <= BigInt(rule.exemptPerPerson) * (BASE - rate)) {
     const text = `${wonText(share)}은 면제(1인 기준 ${wonText(rule.exemptPerPerson)} 이하) 0원`;
     return { amount: 0n, text };
   }
-  const grossUp = rule.method === "gross_up";
+  const grossUp = rule.calc === "gross_up";
   const left = `${wonText(share)} × ${rateText(rule.rate)}`;
   return rounded(
     grossUp ? `${left} ÷ ${rateText(10_000 - rule.rate)}` : left,
@@ -79,7 +80,7 @@ function perPerson(share: bigint, rule: Rates["companyBorne"]) {
   );
 }
 
-function companyBorne(supply: Won, recipients: number, rule: Rates["companyBorne"]): TaxResult {
+function companyBorne(supply: Won, recipients: number, rule: ParamsOf<"company_borne">): TaxResult {
   // 나머지 원은 앞사람부터 1원씩. 같은 몫끼리 두 묶음으로 셈해 인원만큼 돌지 않는다.
   const count = BigInt(recipients);
   const share = BigInt(supply) / count;
@@ -100,21 +101,21 @@ function companyBorne(supply: Won, recipients: number, rule: Rates["companyBorne
   return result(supply, formula, { companyBorne: tax });
 }
 
-export function computeTax({ supply, rule, recipients }: TaxInput, rates: Rates): TaxResult {
+export function computeTax({ supply, recipients }: TaxInput, params: TaxParams): TaxResult {
   if (!Number.isInteger(recipients) || recipients < 1 || recipients > MAX_RECIPIENTS) {
     throw new MoneyError("RECIPIENTS_INVALID");
   }
-  switch (rule) {
+  switch (params.method) {
     case "none":
       return result(supply, `세금 없음; 지급액 ${wonText(supply)}`);
     case "vat_added":
-      return vatAdded(supply, rates.vat);
+      return vatAdded(supply, params);
     case "withholding":
-      return withheld(supply, rates.withholding);
+      return withheld(supply, params);
     case "company_borne":
-      return companyBorne(supply, recipients, rates.companyBorne);
+      return companyBorne(supply, recipients, params);
     default: {
-      const unknown: never = rule;
+      const unknown: never = params;
       return unknown;
     }
   }

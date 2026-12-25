@@ -140,7 +140,7 @@ describe("settings.people 만 가진 사람", () => {
     await t.db.insert(userRoles).values({ userId: ids.user("B"), roleId: hr!.id });
     await t.db
       .insert(settings)
-      .values({ key: "default_role_id", value: ids.role("직원"), validFrom: "1900-01-01" });
+      .values({ key: "default_role_id", value: ids.role("직원") });
   });
 
   it("grant 는 못 한다", async () => {
@@ -259,11 +259,7 @@ describe("두 사람 규칙(c2)", () => {
 
   it("다른 유일한 대체 승인자를 비활성으로 → 자기 건이 본인 처리가 되면 requested", async () => {
     await deactivate(t.db, ids.user("Q"));
-    await t.db.insert(settings).values({
-      key: "self_handling",
-      value: { enabled: true },
-      validFrom: "1900-01-01",
-    });
+    await setSelfHandling(t.db, true);
     await t.sql`delete from role_capabilities where role_id = ${ids.role("재무검토")}
       and capability = 'expense.backup_approve'`;
     await addRole("대체 승인", "P");

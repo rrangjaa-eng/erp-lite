@@ -8,6 +8,8 @@ import {
   routeTaxKinds,
   routeTeams,
   taxKinds,
+  teams,
+  users,
 } from "../../db/schema";
 import { loadRoutes } from "../../src/flow/routes";
 import { fixedClock } from "../helpers/clock";
@@ -16,14 +18,18 @@ import { openTestDb } from "../helpers/db";
 const clock = fixedClock("2026-12-24T03:00:00Z");
 
 let t: Awaited<ReturnType<typeof openTestDb>>;
-let u: Awaited<ReturnType<typeof t.reset>>;
+let teamId: number;
+let leadId: number;
 
 beforeAll(async () => {
   t = await openTestDb();
 });
 afterAll(() => t.sql.end());
 beforeEach(async () => {
-  u = await t.reset();
+  await t.clear();
+  const [team] = await t.db.insert(teams).values({ name: "전체" }).returning();
+  const [lead] = await t.db.insert(users).values({ name: "K", teamId: team!.id }).returning();
+  [teamId, leadId] = [team!.id, lead!.id];
 });
 
 describe("loadRoutes", () => {
@@ -41,12 +47,12 @@ describe("loadRoutes", () => {
       ])
       .returning();
     const routeId = big!.id;
-    await t.db.insert(routeTeams).values({ routeId, targetId: u.member.teamId });
+    await t.db.insert(routeTeams).values({ routeId, targetId: teamId });
     await t.db.insert(routeTaxKinds).values({ routeId, targetId: kind!.id });
     await t.db.insert(routeCategories).values({ routeId, targetId: category!.id });
     await t.db.insert(routeSteps).values([
       { routeId, seq: 2, isPay: true, assigneeKind: "role", roleId: role!.id },
-      { routeId, seq: 1, isPay: false, assigneeKind: "person", userId: u.lead.id },
+      { routeId, seq: 1, isPay: false, assigneeKind: "person", userId: leadId },
       { routeId: basic!.id, seq: 1, isPay: false, assigneeKind: "team_lead" },
     ]);
 
@@ -60,13 +66,13 @@ describe("loadRoutes", () => {
         id: routeId,
         name: "큰 건",
         priority: 1,
-        teamIds: [u.member.teamId],
+        teamIds: [teamId],
         minSupply: 10,
         maxSupply: 20,
         taxKindIds: [kind!.id],
         categoryIds: [category!.id],
         steps: [
-          { ...none, seq: 1, isPay: false, kind: "person", userId: u.lead.id },
+          { ...none, seq: 1, isPay: false, kind: "person", userId: leadId },
           { ...none, seq: 2, isPay: true, kind: "role", roleId: role!.id },
         ],
       },

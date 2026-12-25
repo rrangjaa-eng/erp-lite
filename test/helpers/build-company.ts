@@ -9,11 +9,13 @@ import {
   routeSteps,
   settings,
   taxKinds,
+  taxKindVersions,
   teams,
   userRoles,
   users,
 } from "../../db/schema";
-import { COMPANIES, routesOf, type CompanyKey } from "./companies";
+import { STARTER } from "../../src/flow/starter";
+import { COMPANIES, routeDefs, type Company, type CompanyKey } from "./companies";
 
 type Lookup = (name: string) => number;
 
@@ -36,8 +38,10 @@ const lookup = (rows: readonly { id: number; name: string }[]): Lookup => {
 };
 
 /** 빈 DB 에 넣는다. id 는 목록 순서(1부터)라 routesOf 의 id 와 같다. */
-export async function buildCompany(db: Db, key: CompanyKey): Promise<Ids> {
-  const company = COMPANIES[key];
+export const buildCompany = (db: Db, key: CompanyKey): Promise<Ids> =>
+  buildFrom(db, COMPANIES[key]);
+
+export async function buildFrom(db: Db, company: Company): Promise<Ids> {
   const teamRows = await db
     .insert(teams)
     .values(company.teams.map(({ name }) => ({ name })))
@@ -46,7 +50,7 @@ export async function buildCompany(db: Db, key: CompanyKey): Promise<Ids> {
   const userRows = await db
     .insert(users)
     .values(
-      company.people.map((p) => ({ name: p.name, teamId: team(p.team), role: "member" as const })),
+      company.people.map((p) => ({ name: p.name, teamId: team(p.team) })),
     )
     .returning();
   const user = lookup(userRows);
@@ -82,9 +86,19 @@ export async function buildCompany(db: Db, key: CompanyKey): Promise<Ids> {
     .insert(expenseCategories)
     .values(company.categories.map((name) => ({ name })))
     .returning();
-  const kindRows = await db.insert(taxKinds).values(company.taxKinds).returning();
+  const kindRows = await db
+    .insert(taxKinds)
+    .values(company.taxKinds.map(({ name, method }) => ({ name, method })))
+    .returning();
+  await db.insert(taxKindVersions).values(
+    company.taxKinds.map((kind, i) => ({
+      kindId: kindRows[i]!.id,
+      validFrom: STARTER.validFrom,
+      params: kind.params,
+    })),
+  );
 
-  const defs = routesOf(key);
+  const defs = routeDefs(company);
   const routeRows = await db
     .insert(approvalRoutes)
     .values(
@@ -116,7 +130,7 @@ export async function buildCompany(db: Db, key: CompanyKey): Promise<Ids> {
   };
   await db
     .insert(settings)
-    .values(Object.entries(values).map(([k, value]) => ({ key: k, value, validFrom: "1900-01-01" })));
+    .values(Object.entries(values).map(([k, value]) => ({ key: k, value })));
 
   return {
     user,

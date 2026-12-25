@@ -3,7 +3,15 @@
  * TS 에서 다시 판정하지 않는다. 별칭(q_*·oth_*)은 바깥 질의의 같은 표를 가리지 않으려고 붙인다.
  */
 import { sql, type SQL } from "drizzle-orm";
-import { settings, teams, userRoles, users, type approvalSteps, type expenses } from "../../db/schema";
+import {
+  settings,
+  teams,
+  userRoles,
+  users,
+  type approvalSteps,
+  type expenseRounds,
+  type expenses,
+} from "../../db/schema";
 import { holdsCap } from "./access";
 import type { RouteDef, SourceKind } from "./route-types";
 
@@ -87,16 +95,20 @@ export function othersFor(kind: "approve" | "pay", authorId: SQL | number, round
 
 /** 본인 처리 스위치. 줄이 없으면 꺼짐. */
 export const selfSwitchOn = sql<boolean>`coalesce((select sw.value ->> 'enabled' = 'true'
-  from ${settings} sw where sw.key = 'self_handling' order by sw.valid_from desc limit 1), false)`;
+  from ${settings} sw where sw.key = 'self_handling'), false)`;
 
 /** 그 사람이 지금 그 단계를 처리할 수 있는가(설정 §5-5 표). 「지금 차례·actor = 나」는 부르는 쪽. */
 export function stepQualified(
   step: typeof approvalSteps,
+  submitted: typeof expenseRounds,
   e: typeof expenses,
   userId: SQL | number,
 ): SQL<boolean> {
   const who = sql`${userId}`;
-  const round: Round = { teamId: sql`${e.submitTeamId}`, snapshot: sql`${e.routeSnapshot}` };
+  const round: Round = {
+    teamId: sql`${submitted.teamId}`,
+    snapshot: sql`${submitted.routeSnapshot}`,
+  };
   const others = (kind: "approve" | "pay") => othersFor(kind, sql`${e.authorId}`, round);
   const source = (kind: SourceKind) =>
     sourceHolds(who, {
@@ -108,7 +120,7 @@ export function stepQualified(
   const payCap = sql`(not ${step.isPay} or ${holdsCap(who, "pay")})`;
 
   // 작성자 본인이 담당: 본인 처리로 낸 회차 ∧ 스위치 켜짐 ∧ 지금도 맡을 다른 사람 없음.
-  const own = sql`(coalesce(${e.selfHandling}, false) and ${isActive(who)} and ${payCap}
+  const own = sql`(${submitted.selfHandling} and ${isActive(who)} and ${payCap}
     and ${selfSwitchOn}
     and case when ${step.isPay} then not exists (${others("pay")})
       else not exists (${others("approve")}) end)`;

@@ -1,13 +1,14 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { payments, settings, users } from "../../db/schema";
+import { expenseRounds, payments, taxKindVersions } from "../../db/schema";
 import type { Actor } from "../../src/flow/permissions";
 import { getExpense, listExpenses, listInbox, payQueue, revealAccount } from "../../src/flow/queries";
 import { payMany } from "../../src/flow/pay-many";
 import { won } from "../../src/money";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb } from "../helpers/db";
-import { draft, sample, type ExpenseData } from "../helpers/flow";
+import { dropCapability } from "../helpers/admin";
+import { approveAll, draft, KIND, sample, type ExpenseData } from "../helpers/flow";
 
 const clock = fixedClock("2026-12-24T03:00:00Z");
 const FULL = sample.payeeAccountNo;
@@ -24,19 +25,15 @@ beforeEach(async () => {
 });
 
 const detail = (id: number, actor: Actor = u.admin) =>
-  t.db.transaction((tx) => getExpense(tx, actor, id, clock));
-/** 담당도 지출결의를 올릴 수 있게 팀장이 있는 팀으로 옮긴다. */
-const officerJoinsSales = () =>
-  t.db.update(users).set({ teamId: u.member.teamId }).where(eq(users.id, u.officer.id));
+  t.db.transaction((tx) => getExpense(tx, actor, id));
 const reveal = (id: number, actor: Actor) =>
-  t.db.transaction((tx) => revealAccount(tx, actor, id, clock));
-const queue = (actor: Actor) => t.db.transaction((tx) => payQueue(tx, actor, clock));
+  t.db.transaction((tx) => revealAccount(tx, actor, id));
+const queue = (actor: Actor) => t.db.transaction((tx) => payQueue(tx, actor));
 
 async function approved(data: ExpenseData = sample, author: Actor = u.member) {
   const e = await draft(t.db, author, clock, data);
   await e.run(author, "submit");
-  if (author.id !== u.lead.id) await e.run(u.lead, "approve");
-  if (author.id !== u.officer.id) await e.run(u.officer, "approve");
+  await approveAll(t.db, e);
   return e;
 }
 
@@ -44,7 +41,7 @@ describe("계좌", () => {
   it("모든 조회는 가린 번호만 돌려준다", async () => {
     const e = await draft(t.db, u.member, clock);
     await e.run(u.member, "submit");
-    const inbox = await t.db.transaction((tx) => listInbox(tx, u.lead, clock));
+    const inbox = await t.db.transaction((tx) => listInbox(tx, u.lead));
     await e.run(u.lead, "approve");
     await e.run(u.officer, "approve");
     const waiting = await queue(u.officer);
@@ -56,10 +53,10 @@ describe("계좌", () => {
       expect(JSON.stringify(read)).toContain("***4821");
       expect(JSON.stringify(read)).toContain("국민은행");
     }
-    expect(one.payments[0]?.payeeAccountNo).toBe("***4821");
+    expect(one.rounds[0]?.payeeAccountNo).toBe("***4821");
   });
 
-  it("지급 줄은 지급 때 계좌를 복사해 두고, 뒤에 계좌를 고쳐도 그대로다", async () => {
+  it("지급은 그 회차 제출본을 가리켜, 뒤에 계좌를 고쳐도 지난 지급의 계좌는 그대로다", async () => {
     const e = await approved();
     await e.run(u.officer, "pay");
     await e.run(u.officer, "cancel_payment", { reason: "계좌 오류" });
@@ -69,14 +66,23 @@ describe("계좌", () => {
       data: { ...sample, payeeBank: "신한은행", payeeAccountNo: "999999990000" },
     });
     await e.run(u.member, "submit");
-    await e.run(u.lead, "approve");
-    await e.run(u.officer, "approve");
+    await approveAll(t.db, e);
     await e.run(u.officer, "pay");
 
-    const rows = await t.db.select().from(payments).orderBy(payments.id);
-    expect(rows.map((p) => [p.payeeBank, p.payeeAccountNo, p.payeeAccountHolder])).toEqual([
-      ["국민은행", FULL, "홍길동"],
-      ["신한은행", "999999990000", "홍길동"],
+    const rows = await t.db
+      .select({ round: payments.round, account: expenseRounds.payeeAccountNo })
+      .from(payments)
+      .innerJoin(
+        expenseRounds,
+        and(
+          eq(expenseRounds.expenseId, payments.expenseId),
+          eq(expenseRounds.round, payments.round),
+        ),
+      )
+      .orderBy(payments.id);
+    expect(rows).toEqual([
+      { round: 1, account: FULL },
+      { round: 2, account: "999999990000" },
     ]);
   });
 
@@ -86,11 +92,8 @@ describe("계좌", () => {
     for (const actor of [u.member, u.officer, u.admin]) {
       expect(await reveal(e.id, actor)).toEqual(full);
     }
-    // 팀장은 결재자라 지출결의는 보지만 번호는 못 본다. 열람 역할(finance)도 같다.
+    // 팀장은 결재자라 지출결의는 보지만 번호는 못 본다.
     await expect(reveal(e.id, u.lead)).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(reveal(e.id, { id: u.other.id, role: "finance" })).rejects.toMatchObject({
-      code: "FORBIDDEN",
-    });
     await expect(reveal(e.id, u.other)).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect((await detail(e.id, u.officer)).actions).toContain("view_account");
     expect((await detail(e.id, u.lead)).actions).not.toContain("view_account");
@@ -117,11 +120,10 @@ describe("지급일", () => {
 
 describe("지급 대상", () => {
   it("내가 지급자인 승인 건만, 은행 순, 합계는 저장값의 합", async () => {
-    await officerJoinsSales();
     const a = await approved();
     const b = await approved({
       ...sample,
-      taxRule: "vat_added",
+      taxKindId: KIND.vat,
       supplyKrw: won(200_000),
       payeeBank: "가나은행",
     });
@@ -157,7 +159,8 @@ describe("여러 건 지급", () => {
     });
 
   it("되는 것만 지급하고 건별 결과를 돌려준다", async () => {
-    await officerJoinsSales();
+    // 전부 보기가 없는 담당이면 남의 초안은 보이지도 않는다.
+    await dropCapability(t.db, u.ids.role("경영관리"), "expense.view_all");
     const ok = await approved();
     const done = await approved();
     const staleVersion = done.version;
@@ -166,10 +169,8 @@ describe("여러 건 지급", () => {
     const own = await approved(sample, u.officer);
     const hidden = await draft(t.db, u.other, clock);
 
-    // 전부 보기(finance 역할)가 아닌 담당이면 남의 초안은 보이지도 않는다.
-    const payer: Actor = { id: u.officer.id, role: "member" };
     const results = await many(
-      payer,
+      u.officer,
       [ok, { id: done.id, version: staleVersion }, own, hidden],
       "2026-12-24",
     );
@@ -186,10 +187,10 @@ describe("여러 건 지급", () => {
   });
 
   it("지급일 세율로 셈해 저장한다", async () => {
-    await t.db.insert(settings).values({
-      key: "withholding",
-      value: { rate: 880, unit: 10, mode: "floor", minimum: 0 },
+    await t.db.insert(taxKindVersions).values({
+      kindId: KIND.business,
       validFrom: "2027-01-01",
+      params: { rate: 880, unit: 10, mode: "floor", minimum: 0 },
     });
     const e = await approved();
     await many(u.officer, [e], "2027-01-01");

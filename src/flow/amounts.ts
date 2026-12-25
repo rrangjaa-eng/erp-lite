@@ -1,35 +1,24 @@
 import type { Tx } from "../../db/client";
-import type { expenses, payments } from "../../db/schema";
-import { computeTax, type Rates, type TaxRule } from "../money/tax";
+import type { expenseRounds, expenses, payments } from "../../db/schema";
+import { computeTax } from "../money/tax";
 import { MoneyError, won } from "../money/types";
 import { AppError } from "./errors";
-import { ratesOn } from "./rates";
+import { IN_FLIGHT } from "./machine";
+import { taxParamsOn } from "./tax-params";
 
-type Expense = typeof expenses.$inferSelect;
+type Taxed = Pick<
+  typeof expenses.$inferSelect,
+  "taxKindId" | "supplyKrw" | "recipientCount" | "evidenceDate"
+>;
 
-const RATE_KEY: Record<TaxRule, keyof Rates | null> = {
-  none: null,
-  vat_added: "vat",
-  withholding: "withholding",
-  company_borne: "companyBorne",
-};
-
-/** 부가세는 증빙일, 원천징수·회사 대납은 지급일 세율. 계산은 computeTax 하나. */
-export async function taxFor(tx: Tx, e: Expense, payDate: string) {
-  const rates = { ...(await ratesOn(tx, payDate)), vat: (await ratesOn(tx, e.evidenceDate)).vat };
-  const key = RATE_KEY[e.taxRule];
-  const inputs = {
-    taxRule: e.taxRule,
-    rate: key && rates[key],
-    recipients: e.recipientCount,
-    evidenceDate: e.evidenceDate,
-    payDate,
-  };
+/** 지급일(낼 때는 오늘) 기준 세금. 계산은 computeTax 하나. */
+export async function taxFor(tx: Tx, e: Taxed, payDate: string) {
+  const { taxKindId, supplyKrw: supply, recipientCount: recipients, evidenceDate } = e;
+  const found = await taxParamsOn(tx, taxKindId, { evidenceDate, payDate });
+  const { rateDate, ...kind } = found;
+  const inputs = { taxKindId, ...kind, supply, recipients, evidenceDate, payDate, rateDate };
   try {
-    const tax = computeTax(
-      { supply: won(e.supplyKrw), rule: e.taxRule, recipients: e.recipientCount },
-      rates,
-    );
+    const tax = computeTax({ supply: won(supply), recipients }, kind.params);
     return { tax, inputs };
   } catch (error) {
     // 입력·세율은 이미 검증했으므로 남는 것은 세금을 더해 상한을 넘는 경우다.
@@ -38,19 +27,27 @@ export async function taxFor(tx: Tx, e: Expense, payDate: string) {
   }
 }
 
-/** 금액 정본: 살아 있는 지급이 있으면 그것, 없으면 미리보기. 둘 다 없으면 null. */
-export function amountsOf(e: Expense & { payments: (typeof payments.$inferSelect)[] }) {
-  const paid = e.payments.find((p) => p.cancelledAt === null);
-  if (paid) {
-    const { vat, withholding, companyBorne, payable, formula } = paid;
-    return { vat, withholding, companyBorne, payable, formula };
-  }
-  if (e.previewPayable === null) return null;
-  return {
-    vat: e.previewVat!,
-    withholding: e.previewWithholding!,
-    companyBorne: e.previewCompanyBorne!,
-    payable: e.previewPayable,
-    formula: e.previewFormula!,
-  };
+type Stored = Pick<
+  typeof expenseRounds.$inferSelect,
+  "vat" | "withholding" | "companyBorne" | "payable" | "formula"
+>;
+
+export const storedAmounts = ({ vat, withholding, companyBorne, payable, formula }: Stored) => ({
+  vat,
+  withholding,
+  companyBorne,
+  payable,
+  formula,
+});
+
+/** 금액 정본: 살아 있는 지급, 없으면 결재 중인 회차의 값. 그 밖(초안·반려)은 null. */
+export function amountsOf(
+  status: (typeof expenses.$inferSelect)["status"],
+  round: Stored | undefined,
+  paid: readonly (typeof payments.$inferSelect)[],
+) {
+  const live = paid.find((p) => p.cancelledAt === null);
+  if (live) return storedAmounts(live);
+  const inFlight: readonly string[] = IN_FLIGHT;
+  return round && inFlight.includes(status) ? storedAmounts(round) : null;
 }

@@ -12,7 +12,7 @@ beforeAll(async () => {
 });
 afterAll(() => t.sql.end());
 beforeEach(async () => {
-  await t.reset();
+  await t.clear();
   const [team] = await t.db.insert(teams).values({ name: "시험팀" }).returning();
   teamId = team!.id;
 });
@@ -21,7 +21,7 @@ let made = 0;
 const person = async (active = true) => {
   const [row] = await t.db
     .insert(users)
-    .values({ name: "사람", teamId, role: "member", active })
+    .values({ name: "사람", teamId, active })
     .returning();
   return row!.id;
 };

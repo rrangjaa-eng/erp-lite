@@ -1,19 +1,38 @@
 import { describe, expect, it } from "vitest";
 import { MAX_WON } from "../../src/limits";
-import { bp, DEFAULT_RATES, MoneyError, sumWon, won } from "../../src/money";
-import { computeTax, type Rates, type TaxRule } from "../../src/money/tax";
+import { bp, MoneyError, sumWon, won } from "../../src/money";
+import { computeTax, type TaxParams, type TaxRule } from "../../src/money/tax";
 import { roundFraction } from "../../src/money/round";
 
-const R = DEFAULT_RATES;
-
-function tax(rule: TaxRule, supply: number, recipients = 1, rates: Rates = R) {
-  return computeTax({ supply: won(supply), rule, recipients }, rates);
-}
-const withholding = (rate: number, unit: 1 | 10 = 10, minimum = 0): Rates => ({
-  ...R,
-  withholding: { rate: bp(rate), unit, mode: "floor", minimum: won(minimum) },
+type Of<M extends TaxRule> = Extract<TaxParams, { method: M }>;
+/** 세율은 글자로 고정한다(설정의 기본값을 따라가지 않게). */
+const vat: Of<"vat_added"> = { method: "vat_added", rate: bp(1000), unit: 1, mode: "round" };
+const borne: Of<"company_borne"> = {
+  method: "company_borne",
+  rate: bp(2200),
+  unit: 10,
+  mode: "floor",
+  calc: "gross_up",
+  exemptPerPerson: won(50_000),
+};
+const withholding = (rate: number, unit: 1 | 10 = 10, minimum = 0): Of<"withholding"> => ({
+  method: "withholding",
+  rate: bp(rate),
+  unit,
+  mode: "floor",
+  minimum: won(minimum),
 });
-const flat: Rates = { ...R, companyBorne: { ...R.companyBorne, method: "flat" } };
+const R: { [M in TaxRule]: Of<M> } = {
+  none: { method: "none" },
+  vat_added: vat,
+  withholding: withholding(330),
+  company_borne: borne,
+};
+const flat: Of<"company_borne"> = { ...borne, calc: "flat" };
+
+function tax(rule: TaxRule, supply: number, recipients = 1, params: TaxParams = R[rule]) {
+  return computeTax({ supply: won(supply), recipients }, params);
+}
 
 function code(fn: () => unknown): string {
   try {
@@ -65,6 +84,16 @@ describe("roundFraction", () => {
 });
 
 describe("computeTax", () => {
+  it.each(["none", "vat_added", "withholding", "company_borne"] as const)(
+    "%s: 공급가 0·1·상한",
+    (rule) => {
+      expect(tax(rule, 0).payable).toBe(0);
+      expect(() => tax(rule, 1)).not.toThrow();
+      if (rule === "vat_added") expect(code(() => tax(rule, MAX_WON))).toBe("WON_TOO_LARGE");
+      else expect(() => tax(rule, MAX_WON)).not.toThrow();
+    },
+  );
+
   it("없음: 세금 0, 지급액 = 공급가", () => {
     expect(tax("none", 1_000_000)).toMatchObject({
       vat: 0,

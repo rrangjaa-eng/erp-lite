@@ -6,6 +6,8 @@ import {
   approvalRoutes,
   approvalSteps,
   expenseCategories,
+  expenseRoundFiles,
+  expenseRounds,
   roles,
   routeSteps,
   taxKinds,
@@ -15,6 +17,7 @@ import { MAX_WON } from "../../src/limits";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb } from "../helpers/db";
 import { draft } from "../helpers/flow";
+import { evidenceFiles } from "../../db/schema";
 
 const clock = fixedClock("2026-12-24T03:00:00Z");
 
@@ -60,22 +63,39 @@ describe("덧붙이기만 하는 표", () => {
     await refused(t.db.delete(adminEvents), "append-only");
   });
 
-  it("approval_events 도 고치거나 지울 수 없다", async () => {
-    const { id } = await draft(t.db, u.member, clock);
-    const [step] = await t.db
-      .insert(approvalSteps)
-      .values({ expenseId: id, round: 1, seq: 1, approverRole: "lead", approverId: u.lead.id })
+  it("approval_events·expense_rounds·approval_steps·expense_round_files 도", async () => {
+    const e = await draft(t.db, u.member, clock);
+    const [file] = await t.db
+      .insert(evidenceFiles)
+      .values({
+        expenseId: e.id,
+        fileName: "a.pdf",
+        mime: "application/pdf",
+        sizeBytes: 1,
+        sha256: "x",
+        storageKey: "k",
+        uploadedBy: u.member.id,
+        uploadedAt: clock.now(),
+      })
       .returning();
-    await t.db
-      .insert(approvalEvents)
-      .values({ stepId: step!.id, kind: "approved", actorId: u.lead.id, at: clock.now() });
+    await e.run(u.member, "submit");
+    await e.run(u.lead, "approve");
+    expect(await t.db.select().from(expenseRoundFiles)).toEqual([
+      { expenseId: e.id, round: 1, fileId: file!.id },
+    ]);
+    for (const table of [approvalEvents, expenseRounds, approvalSteps, expenseRoundFiles]) {
+      await refused(t.db.delete(table), "append-only");
+    }
     await refused(t.db.update(approvalEvents).set({ comment: "x" }), "append-only");
-    await refused(t.db.delete(approvalEvents), "append-only");
+    await refused(t.db.update(expenseRounds).set({ title: "x" }), "append-only");
+    await refused(t.db.update(approvalSteps).set({ actorId: u.admin.id }), "append-only");
+    await refused(t.db.update(expenseRoundFiles).set({ round: 2 }), "append-only");
   });
 });
 
 describe("세금 종류", () => {
   it("방식은 만든 뒤 바꿀 수 없고 이름은 바꿀 수 있다", async () => {
+    await t.clear();
     await t.db.insert(taxKinds).values({ name: "부가세", method: "vat_added" });
     await refused(t.db.update(taxKinds).set({ method: "none" }), "tax method is fixed");
     await t.db.update(taxKinds).set({ name: "부가세 10%" });
@@ -85,6 +105,7 @@ describe("세금 종류", () => {
 
 describe("결재 순서", () => {
   it("기본 결재 순서는 문서 종류마다 하나", async () => {
+    await t.clear();
     const first = await addRoute({ priority: null });
     await violates(addRoute({ priority: null }), "approval_routes_one_default");
     await t.db

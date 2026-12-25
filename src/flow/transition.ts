@@ -5,17 +5,22 @@ import {
   approvalEvents,
   approvalSteps,
   evidenceFiles,
+  expenseRoundFiles,
+  expenseRounds,
   expenses,
   payments,
 } from "../../db/schema";
 import { EVIDENCE_MAX_FILES } from "../limits";
 import { todayKst, type Clock } from "../time";
+import { loadActor } from "./access";
 import { taxFor } from "./amounts";
 import { AppError } from "./errors";
 import { assertPayDate, type expenseInput } from "./input";
 import { approvalState, lookup, type Action } from "./machine";
-import { buildRoute, can, findAdminIds, findTeamLeadOf, visibleTo, type Actor } from "./permissions";
-import { settingOn } from "./rates";
+import { can, visibleTo, type Actor, type Facts } from "./permissions";
+import { stepQualified } from "./qualify";
+import { stepRound } from "./rounds";
+import { assertChoosable, prepareSubmit } from "./submit";
 
 export type TransitionInput = {
   version: number;
@@ -32,22 +37,15 @@ export type TransitionInput = {
   fileId?: number;
 };
 
-type Expense = typeof expenses.$inferSelect;
-
-const NO_PREVIEW = {
-  previewVat: null,
-  previewWithholding: null,
-  previewCompanyBorne: null,
-  previewPayable: null,
-  previewFormula: null,
-};
-
 export async function createExpense(
   tx: Tx,
   actor: Actor,
   clock: Clock,
   data: z.output<typeof expenseInput>,
 ) {
+  const { caps } = await loadActor(tx, actor.id);
+  if (!caps.has("expense.create")) throw new AppError("FORBIDDEN");
+  await assertChoosable(tx, data);
   const now = clock.now();
   const [made] = await tx
     .insert(expenses)
@@ -56,13 +54,22 @@ export async function createExpense(
   return made!;
 }
 
-/** 조회 거름을 거쳐 한 건과 이번 회차의 결재 줄을 읽는다. 안 보이면 NOT_FOUND. */
-export async function loadExpense(tx: Tx, actor: Actor, expenseId: number) {
+/**
+ * 조회 거름을 거쳐 한 건과 회차·결재 줄을 읽는다. 안 보이면 NOT_FOUND.
+ * 사람과 능력은 여기서 다시 읽는다(로그인 뒤 비활성·해제된 것이 바로 먹게).
+ */
+export async function loadExpense(tx: Tx, who: Actor, expenseId: number) {
+  const actor = await loadActor(tx, who.id);
   const [expense] = await tx
     .select()
     .from(expenses)
     .where(and(eq(expenses.id, expenseId), visibleTo(actor)));
   if (!expense) throw new AppError("NOT_FOUND");
+  const rounds = await tx
+    .select()
+    .from(expenseRounds)
+    .where(eq(expenseRounds.expenseId, expenseId))
+    .orderBy(asc(expenseRounds.round));
   const steps = await tx
     .select()
     .from(approvalSteps)
@@ -74,56 +81,40 @@ export async function loadExpense(tx: Tx, actor: Actor, expenseId: number) {
     .from(approvalEvents)
     .where(inArray(approvalEvents.stepId, stepIds))
     .orderBy(asc(approvalEvents.id));
+  const [live] = await tx
+    .select({ paidBy: payments.paidBy })
+    .from(payments)
+    .where(and(eq(payments.expenseId, expenseId), isNull(payments.cancelledAt)));
+  const qualified = await tx
+    .select({ id: approvalSteps.id })
+    .from(approvalSteps)
+    .innerJoin(expenseRounds, stepRound)
+    .innerJoin(expenses, eq(expenses.id, approvalSteps.expenseId))
+    .where(
+      and(
+        eq(expenses.id, expenseId),
+        eq(approvalSteps.round, expenses.round),
+        stepQualified(approvalSteps, expenseRounds, expenses, actor.id),
+      ),
+    );
 
   const roundSteps = steps.filter((s) => s.round === expense.round);
   const ids = new Set(roundSteps.map((s) => s.id));
   const state = approvalState(expense, roundSteps, events.filter((e) => ids.has(e.stepId)));
-  const facts = {
+  const mine = new Set(qualified.map((s) => s.id));
+  const turn = (step: (typeof steps)[number] | null) =>
+    step && { stepId: step.id, actorId: step.actorId, qualified: mine.has(step.id) };
+  const facts: Facts = {
     authorId: expense.authorId,
     round: expense.round,
-    payerId: expense.payerId,
-    current: state.current,
+    current: turn(state.current),
+    payStep: turn(state.payStep),
     approvedInRound: state.approvedInRound,
     undoActorId: state.undo?.actorId ?? null,
+    paidBy: live ? live.paidBy : null,
   };
-  return { expense, steps, events, roundSteps, state, facts };
-}
-
-/** 제출: 결재 줄·지급자를 박고 오늘 기준 미리보기 세금을 저장한다. */
-async function prepareSubmit(tx: Tx, e: Expense, today: string, now: Date) {
-  const { steps, payerId } = buildRoute({
-    route: await settingOn(tx, "approval_route", today),
-    authorId: e.authorId,
-    leadId: await findTeamLeadOf(tx, e.authorId),
-    officerId: await settingOn(tx, "finance_officer_id", today),
-    adminIds: await findAdminIds(tx),
-    allowSelf: await settingOn(tx, "allow_self_approval", today),
-  });
-  const { tax } = await taxFor(tx, e, today);
-  const round = e.round + 1;
-  return {
-    patch: {
-      round,
-      payerId,
-      currentSeq: 1,
-      submittedAt: now,
-      previewVat: tax.vat,
-      previewWithholding: tax.withholding,
-      previewCompanyBorne: tax.companyBorne,
-      previewPayable: tax.payable,
-      previewFormula: tax.formula,
-    },
-    write: () =>
-      tx.insert(approvalSteps).values(
-        steps.map((s, i) => ({
-          expenseId: e.id,
-          round,
-          seq: i + 1,
-          approverRole: s.role,
-          approverId: s.approverId,
-        })),
-      ),
-  };
+  const round = rounds.find((r) => r.round === expense.round);
+  return { actor, expense, round, rounds, steps, events, roundSteps, state, facts };
 }
 
 /** 파일 줄을 지우고 저장 키를 돌려준다. 저장물은 커밋 뒤에 지운다(evidence.ts 의 commit). */
@@ -135,6 +126,17 @@ async function removeFiles(tx: Tx, which: SQL | undefined) {
   return gone.map((f) => f.key);
 }
 
+/** 낸 적 있는 파일은 다음 회차에서만 빼고, 아니면 지운다. 지운 저장 키를 돌려준다. */
+async function detach(tx: Tx, expenseId: number, fileId: number) {
+  const mine = and(eq(evidenceFiles.id, fileId), eq(evidenceFiles.expenseId, expenseId));
+  const [file] = await tx.select().from(evidenceFiles).where(mine);
+  if (!file?.inNextRound) throw new AppError("NOT_FOUND");
+  const sent = await tx.$count(expenseRoundFiles, eq(expenseRoundFiles.fileId, fileId));
+  if (sent === 0) return removeFiles(tx, mine);
+  await tx.update(evidenceFiles).set({ inNextRound: false }).where(mine);
+  return [];
+}
+
 /**
  * 만들기를 뺀 모든 쓰기의 유일한 길. 상태 표 → can() → 버전 잠금 UPDATE → 딸린 줄 쓰기.
  * 반드시 트랜잭션 안에서 부른다.
@@ -143,17 +145,20 @@ export async function transition(
   tx: Tx,
   expenseId: number,
   action: Action,
-  actor: Actor,
+  who: Actor,
   clock: Clock,
   input: TransitionInput,
 ) {
-  const { expense: e, roundSteps, state, facts } = await loadExpense(tx, actor, expenseId);
+  const { actor, expense: e, round, roundSteps, state, facts } = await loadExpense(
+    tx,
+    who,
+    expenseId,
+  );
   if (e.version !== input.version) throw new AppError("CONFLICT");
   const row = lookup(e.status, action);
   const today = todayKst(clock);
   const now = clock.now();
-  const allowSelf = await settingOn(tx, "allow_self_approval", today);
-  const denied = can(actor, action, facts, { allowSelf });
+  const denied = can(actor, action, facts);
   if (denied) throw new AppError(denied);
 
   let status = row.next;
@@ -174,7 +179,8 @@ export async function transition(
   switch (action) {
     case "edit":
       if (!input.data) throw new AppError("INVALID_INPUT");
-      patch = { ...input.data, ...NO_PREVIEW };
+      await assertChoosable(tx, input.data);
+      patch = input.data;
       break;
     case "delete":
       // 파일 줄은 expenses 를 가리키므로 먼저 지운다. 잠금에 실패하면 함께 되돌아간다.
@@ -204,17 +210,17 @@ export async function transition(
       break;
     case "pay": {
       const { payDate } = input;
-      assertPayDate(payDate, e.submittedAt!, clock);
-      const { tax, inputs } = await taxFor(tx, e, payDate);
-      const { vat, withholding, companyBorne, payable, formula } = tax;
-      const { payeeBank, payeeAccountNo, payeeAccountHolder } = e;
+      // 승인 상태면 이번 회차가 반드시 있다. 지급은 회차에 박힌 내용으로만 한다.
+      const submitted = round!;
+      assertPayDate(payDate, submitted.submittedAt, clock);
+      const { tax, inputs } = await taxFor(tx, submitted, payDate);
       write = async () => {
         const [paid] = await tx
           .insert(payments)
           .values({
             expenseId: e.id,
-            ...{ vat, withholding, companyBorne, payable, formula },
-            ...{ payeeBank, payeeAccountNo, payeeAccountHolder },
+            round: submitted.round,
+            ...tax,
             payDate,
             taxInputs: inputs,
             paidAt: now,
@@ -239,7 +245,8 @@ export async function transition(
       if (!file) throw new AppError("INVALID_INPUT", "file");
       write = async () => {
         // 아래 UPDATE 가 지출결의 줄을 잠근 뒤라, 세는 사이에 다른 올리기가 끼지 못한다.
-        const count = await tx.$count(evidenceFiles, eq(evidenceFiles.expenseId, e.id));
+        const next = and(eq(evidenceFiles.expenseId, e.id), eq(evidenceFiles.inNextRound, true));
+        const count = await tx.$count(evidenceFiles, next);
         if (count >= EVIDENCE_MAX_FILES) throw new AppError("INVALID_INPUT", "file");
         await tx
           .insert(evidenceFiles)
@@ -251,9 +258,7 @@ export async function transition(
       const { fileId } = input;
       if (!fileId) throw new AppError("INVALID_INPUT", "fileId");
       write = async () => {
-        const mine = and(eq(evidenceFiles.id, fileId), eq(evidenceFiles.expenseId, e.id));
-        extra.removedKeys = await removeFiles(tx, mine);
-        if (extra.removedKeys.length === 0) throw new AppError("NOT_FOUND");
+        extra.removedKeys = await detach(tx, e.id, fileId);
       };
       break;
     }

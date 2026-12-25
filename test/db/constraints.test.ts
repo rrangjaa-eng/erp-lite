@@ -1,9 +1,8 @@
-import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { approvalSteps, evidenceFiles, expenses, payments, users } from "../../db/schema";
+import { approvalSteps, evidenceFiles, expenses, payments } from "../../db/schema";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb } from "../helpers/db";
-import { draft } from "../helpers/flow";
+import { approveAll, draft } from "../helpers/flow";
 
 const clock = fixedClock("2026-12-24T03:00:00Z");
 
@@ -17,7 +16,10 @@ beforeAll(async () => {
 afterAll(() => t.sql.end());
 beforeEach(async () => {
   u = await t.reset();
-  id = (await draft(t.db, u.member, clock)).id;
+  const e = await draft(t.db, u.member, clock);
+  id = e.id;
+  await e.run(u.member, "submit");
+  await approveAll(t.db, e);
 });
 
 /** drizzle 은 DB 오류를 감싸므로 원인에서 제약 이름을 꺼낸다. */
@@ -27,6 +29,7 @@ const violates = async (query: PromiseLike<unknown>, constraint: string) => {
 
 const payment = () => ({
   expenseId: id,
+  round: 1,
   vat: 0,
   withholding: 0,
   companyBorne: 0,
@@ -34,9 +37,6 @@ const payment = () => ({
   taxInputs: {},
   formula: "-",
   payDate: "2026-12-24",
-  payeeBank: "국민은행",
-  payeeAccountNo: "123456789012",
-  payeeAccountHolder: "홍길동",
   paidAt: clock.now(),
   paidBy: u.officer.id,
 });
@@ -58,13 +58,6 @@ describe("DB 가 지키는 것", () => {
     );
   });
 
-  it("팀장은 팀에 1명", async () => {
-    await violates(
-      t.db.update(users).set({ role: "lead" }).where(eq(users.id, u.member.id)),
-      "users_one_lead_per_team",
-    );
-  });
-
   it.each([-1, 1_000_000_000_000_001])("금액 %s 는 거부", async (supplyKrw) => {
     await violates(t.db.update(expenses).set({ supplyKrw }), "expenses_supply_krw_range");
     await violates(
@@ -77,33 +70,26 @@ describe("DB 가 지키는 것", () => {
     await violates(t.db.update(expenses).set({ currentSeq: 1 }), "expenses_seq_only_submitted");
   });
 
-  it("관리자 단계만 결재자가 비어 있다", async () => {
-    const step = { expenseId: id, round: 1, seq: 1 };
-    await violates(
-      t.db.insert(approvalSteps).values({ ...step, approverRole: "lead", approverId: null }),
-      "approval_steps_approver_pinned",
-    );
-    await violates(
-      t.db.insert(approvalSteps).values({ ...step, approverRole: "admin", approverId: u.admin.id }),
-      "approval_steps_approver_pinned",
-    );
-  });
-
   it("계좌 번호는 숫자 6~20자리", async () => {
     for (const payeeAccountNo of ["12345", "123-456789", "1".repeat(21)]) {
       await violates(
         t.db.update(expenses).set({ payeeAccountNo }),
         "expenses_payee_account_no_digits",
       );
-      await violates(
-        t.db.insert(payments).values({ ...payment(), payeeAccountNo }),
-        "payments_payee_account_no_digits",
-      );
     }
   });
 
-  it("초안이 아니면 제출 시각이 있어야 한다", async () => {
-    await violates(t.db.update(expenses).set({ status: "approved" }), "expenses_submitted_at_kept");
+  it("초안이 아니면 낸 회차가 있어야 한다", async () => {
+    await violates(t.db.update(expenses).set({ round: 0 }), "expenses_round_kept");
+  });
+
+  it("지급 단계는 회차마다 하나", async () => {
+    await violates(
+      t.db
+        .insert(approvalSteps)
+        .values({ expenseId: id, round: 1, seq: 9, isPay: true, sourceKind: "role", actorId: 1 }),
+      "approval_steps_one_pay",
+    );
   });
 
   it.each([0, 10 * 1024 * 1024 + 1])("증빙 크기 %s 는 거부", async (sizeBytes) => {
@@ -123,6 +109,6 @@ describe("DB 가 지키는 것", () => {
   });
 
   it("없는 사람은 가리킬 수 없다(FK)", async () => {
-    await violates(t.db.update(expenses).set({ payerId: 9999 }), "expenses_payer_id_users_id_fk");
+    await violates(t.db.update(expenses).set({ authorId: 9999 }), "expenses_author_id_users_id_fk");
   });
 });

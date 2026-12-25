@@ -2,7 +2,8 @@
 import { CAPABILITY_KEYS, SETTINGS_CAPS, type Capability } from "../../src/flow/capabilities";
 import type { AssigneeKind, RouteDef } from "../../src/flow/route-types";
 import type { RouteRefs } from "../../src/flow/routes";
-import type { TaxRule } from "../../src/money/tax";
+import { STARTER } from "../../src/flow/starter";
+import type { TaxParams } from "../../src/money/tax";
 
 type StepSpec = { kind: AssigneeKind; role?: string; person?: string; isPay?: boolean };
 
@@ -11,7 +12,7 @@ export type Company = {
   people: { name: string; team: string; roles: string[] }[];
   roles: { name: string; caps: readonly Capability[] }[];
   routes: { name: string; priority: number | null; minSupply?: number; steps: StepSpec[] }[];
-  taxKinds: { name: string; method: TaxRule }[];
+  taxKinds: readonly { name: string; method: TaxParams["method"]; params: object }[];
   categories: string[];
   selfHandling: boolean;
 };
@@ -32,13 +33,7 @@ const MONEY: readonly Capability[] = [
 const admin = { name: "관리자", caps: CAPABILITY_KEYS };
 const staff = { name: "직원", caps: CREATE };
 
-const starterTaxKinds: Company["taxKinds"] = [
-  { name: "세금 없음", method: "none" },
-  { name: "부가세 10%", method: "vat_added" },
-  { name: "사업소득 3.3%", method: "withholding" },
-  { name: "기타소득 8.8%", method: "withholding" },
-  { name: "회사 대납 22%", method: "company_borne" },
-];
+const starterTaxKinds: Company["taxKinds"] = STARTER.taxKinds;
 
 const members = (team: string, names: string[], roles: string[] = ["직원"]) =>
   names.map((name) => ({ name, team, roles }));
@@ -115,7 +110,7 @@ const c2: Company = {
     },
     { name: "기본", priority: null, steps: [...reviewSteps, payer] },
   ],
-  taxKinds: [...starterTaxKinds, { name: "해외 용역(세금 없음)", method: "none" }],
+  taxKinds: [...starterTaxKinds, { name: "해외 용역(세금 없음)", method: "none", params: {} }],
   categories: ["일반", "출장비", "장비"],
   selfHandling: false,
 };
@@ -159,8 +154,9 @@ const idIn = (list: readonly { name: string }[] | readonly string[], name: strin
 const ids = (list: readonly unknown[]) => new Set(list.map((_, i) => i + 1));
 
 /** DB 없이 id 를 순서대로 매긴 결재 순서. */
-export function routesOf(key: CompanyKey): RouteDef[] {
-  const company = COMPANIES[key];
+export const routesOf = (key: CompanyKey): RouteDef[] => routeDefs(COMPANIES[key]);
+
+export function routeDefs(company: Company): RouteDef[] {
   return company.routes.map((route, index) => ({
     id: index + 1,
     version: 1,

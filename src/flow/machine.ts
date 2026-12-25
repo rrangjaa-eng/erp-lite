@@ -61,7 +61,7 @@ export function lookup(status: ExpenseStatus, action: Action): Row {
   return row;
 }
 
-type Step = { id: number; seq: number; approverId: number | null };
+type Step = { id: number; seq: number; isPay: boolean };
 type Event = { id: number; stepId: number; actorId: number; kind: (typeof EVENT_KINDS)[number] };
 
 /**
@@ -73,8 +73,12 @@ export function approvalState<S extends Step>(
   steps: readonly S[],
   events: readonly Event[],
 ) {
-  const lastSeq = steps.length;
+  // 지급 단계는 맨 끝 하나라 승인 단계의 수가 곧 마지막 승인 순번이다.
+  const lastSeq = steps.filter((s) => !s.isPay).length;
   const current = steps.find((s) => s.seq === expense.currentSeq) ?? null;
+  // 지급 단계는 승인이 끝난 뒤에만 차례가 온다(반려·진행 중 회차의 지급 담당자에게는 아무 권한도 없다).
+  const paying = expense.status === "approved" || expense.status === "paid";
+  const payStep = (paying && steps.find((s) => s.isPay)) || null;
   // 되돌릴 수 있는 것은 직전 단계의 승인뿐(그다음 차례가 아직 손대지 않았다).
   const undoSeq =
     expense.status === "approved" ? lastSeq : current ? current.seq - 1 : null;
@@ -82,6 +86,7 @@ export function approvalState<S extends Step>(
   const last = events.filter((e) => e.stepId === undoStep?.id && e.kind === "approved").at(-1);
   return {
     current,
+    payStep,
     lastSeq,
     approvedInRound: events.some((e) => e.kind === "approved"),
     undo: undoStep && last ? { seq: undoStep.seq, actorId: last.actorId } : null,

@@ -1,6 +1,6 @@
 {
-  "id": "c2301b28-c8d9-47bd-a9db-70061985fbc5",
-  "prevId": "cd092fee-ba13-4b7e-a6a0-95996173b823",
+  "id": "e2d98216-7746-4bbc-bc10-3d9c507d9ece",
+  "prevId": "216f2ff5-93af-4273-b8a2-07ca6a57b0d9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -459,32 +459,18 @@
           "primaryKey": false,
           "notNull": true
         },
-        "approver_role": {
-          "name": "approver_role",
-          "type": "role",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "approver_id": {
-          "name": "approver_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "is_pay": {
           "name": "is_pay",
           "type": "boolean",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": true
         },
         "source_kind": {
           "name": "source_kind",
           "type": "source_kind",
           "typeSchema": "public",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "source_team_id": {
           "name": "source_team_id",
@@ -508,37 +494,34 @@
           "name": "actor_id",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "approval_steps_one_pay": {
+          "name": "approval_steps_one_pay",
+          "columns": [
+            {
+              "expression": "expense_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "round",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"approval_steps\".\"is_pay\"",
+          "concurrently": false
+        }
+      },
       "foreignKeys": {
-        "approval_steps_expense_id_expenses_id_fk": {
-          "name": "approval_steps_expense_id_expenses_id_fk",
-          "tableFrom": "approval_steps",
-          "columnsFrom": [
-            "expense_id"
-          ],
-          "tableTo": "expenses",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "approval_steps_approver_id_users_id_fk": {
-          "name": "approval_steps_approver_id_users_id_fk",
-          "tableFrom": "approval_steps",
-          "columnsFrom": [
-            "approver_id"
-          ],
-          "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
         "approval_steps_source_team_id_teams_id_fk": {
           "name": "approval_steps_source_team_id_teams_id_fk",
           "tableFrom": "approval_steps",
@@ -590,6 +573,21 @@
           ],
           "onUpdate": "no action",
           "onDelete": "no action"
+        },
+        "approval_steps_round": {
+          "name": "approval_steps_round",
+          "tableFrom": "approval_steps",
+          "columnsFrom": [
+            "expense_id",
+            "round"
+          ],
+          "tableTo": "expense_rounds",
+          "columnsTo": [
+            "expense_id",
+            "round"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -605,12 +603,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "approval_steps_approver_pinned": {
-          "name": "approval_steps_approver_pinned",
-          "value": "(\"approval_steps\".\"approver_role\" = 'admin') = (\"approval_steps\".\"approver_id\" is null)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.evidence_files": {
@@ -681,6 +674,20 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "in_next_round": {
+          "name": "in_next_round",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "is_account_doc": {
+          "name": "is_account_doc",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -805,6 +812,326 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.expense_round_files": {
+      "name": "expense_round_files",
+      "schema": "",
+      "columns": {
+        "expense_id": {
+          "name": "expense_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "round": {
+          "name": "round",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_id": {
+          "name": "file_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "expense_round_files_file_id_evidence_files_id_fk": {
+          "name": "expense_round_files_file_id_evidence_files_id_fk",
+          "tableFrom": "expense_round_files",
+          "columnsFrom": [
+            "file_id"
+          ],
+          "tableTo": "evidence_files",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "expense_round_files_round": {
+          "name": "expense_round_files_round",
+          "tableFrom": "expense_round_files",
+          "columnsFrom": [
+            "expense_id",
+            "round"
+          ],
+          "tableTo": "expense_rounds",
+          "columnsTo": [
+            "expense_id",
+            "round"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "expense_round_files_expense_id_round_file_id_pk": {
+          "name": "expense_round_files_expense_id_round_file_id_pk",
+          "columns": [
+            "expense_id",
+            "round",
+            "file_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.expense_rounds": {
+      "name": "expense_rounds",
+      "schema": "",
+      "columns": {
+        "expense_id": {
+          "name": "expense_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "round": {
+          "name": "round",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "submitted_at": {
+          "name": "submitted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payee_name": {
+          "name": "payee_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payee_bank": {
+          "name": "payee_bank",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payee_account_no": {
+          "name": "payee_account_no",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payee_account_holder": {
+          "name": "payee_account_holder",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "supply_krw": {
+          "name": "supply_krw",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tax_kind_id": {
+          "name": "tax_kind_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "category_id": {
+          "name": "category_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_count": {
+          "name": "recipient_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_date": {
+          "name": "evidence_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vat_deductibility": {
+          "name": "vat_deductibility",
+          "type": "vat_deductibility",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'undetermined'"
+        },
+        "category_name": {
+          "name": "category_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "team_name": {
+          "name": "team_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "self_handling": {
+          "name": "self_handling",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vat": {
+          "name": "vat",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "withholding": {
+          "name": "withholding",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "company_borne": {
+          "name": "company_borne",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payable": {
+          "name": "payable",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tax_inputs": {
+          "name": "tax_inputs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "formula": {
+          "name": "formula",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "route_snapshot": {
+          "name": "route_snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "expense_rounds_expense_id_expenses_id_fk": {
+          "name": "expense_rounds_expense_id_expenses_id_fk",
+          "tableFrom": "expense_rounds",
+          "columnsFrom": [
+            "expense_id"
+          ],
+          "tableTo": "expenses",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "expense_rounds_tax_kind_id_tax_kinds_id_fk": {
+          "name": "expense_rounds_tax_kind_id_tax_kinds_id_fk",
+          "tableFrom": "expense_rounds",
+          "columnsFrom": [
+            "tax_kind_id"
+          ],
+          "tableTo": "tax_kinds",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "expense_rounds_category_id_expense_categories_id_fk": {
+          "name": "expense_rounds_category_id_expense_categories_id_fk",
+          "tableFrom": "expense_rounds",
+          "columnsFrom": [
+            "category_id"
+          ],
+          "tableTo": "expense_categories",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "expense_rounds_team_id_teams_id_fk": {
+          "name": "expense_rounds_team_id_teams_id_fk",
+          "tableFrom": "expense_rounds",
+          "columnsFrom": [
+            "team_id"
+          ],
+          "tableTo": "teams",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "expense_rounds_expense_id_round_pk": {
+          "name": "expense_rounds_expense_id_round_pk",
+          "columns": [
+            "expense_id",
+            "round"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "expense_rounds_supply_krw_range": {
+          "name": "expense_rounds_supply_krw_range",
+          "value": "\"expense_rounds\".\"supply_krw\" between 0 and 1000000000000000"
+        },
+        "expense_rounds_vat_range": {
+          "name": "expense_rounds_vat_range",
+          "value": "\"expense_rounds\".\"vat\" between 0 and 1000000000000000"
+        },
+        "expense_rounds_withholding_range": {
+          "name": "expense_rounds_withholding_range",
+          "value": "\"expense_rounds\".\"withholding\" between 0 and 1000000000000000"
+        },
+        "expense_rounds_company_borne_range": {
+          "name": "expense_rounds_company_borne_range",
+          "value": "\"expense_rounds\".\"company_borne\" between 0 and 1000000000000000"
+        },
+        "expense_rounds_payable_range": {
+          "name": "expense_rounds_payable_range",
+          "value": "\"expense_rounds\".\"payable\" between 0 and 1000000000000000"
+        },
+        "expense_rounds_payee_account_no_digits": {
+          "name": "expense_rounds_payee_account_no_digits",
+          "value": "\"expense_rounds\".\"payee_account_no\" ~ '^[0-9]{6,20}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.expenses": {
       "name": "expenses",
       "schema": "",
@@ -868,10 +1195,15 @@
           "primaryKey": false,
           "notNull": true
         },
-        "tax_rule": {
-          "name": "tax_rule",
-          "type": "tax_rule",
-          "typeSchema": "public",
+        "tax_kind_id": {
+          "name": "tax_kind_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "category_id": {
+          "name": "category_id",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
@@ -886,6 +1218,14 @@
           "type": "date",
           "primaryKey": false,
           "notNull": true
+        },
+        "vat_deductibility": {
+          "name": "vat_deductibility",
+          "type": "vat_deductibility",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'undetermined'"
         },
         "status": {
           "name": "status",
@@ -913,78 +1253,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
-        },
-        "payer_id": {
-          "name": "payer_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "category_id": {
-          "name": "category_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tax_kind_id": {
-          "name": "tax_kind_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "self_handling": {
-          "name": "self_handling",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "submit_team_id": {
-          "name": "submit_team_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "route_snapshot": {
-          "name": "route_snapshot",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "preview_vat": {
-          "name": "preview_vat",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "preview_withholding": {
-          "name": "preview_withholding",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "preview_company_borne": {
-          "name": "preview_company_borne",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "preview_payable": {
-          "name": "preview_payable",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "preview_formula": {
-          "name": "preview_formula",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "submitted_at": {
-          "name": "submitted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -1014,13 +1282,13 @@
           "onUpdate": "no action",
           "onDelete": "no action"
         },
-        "expenses_payer_id_users_id_fk": {
-          "name": "expenses_payer_id_users_id_fk",
+        "expenses_tax_kind_id_tax_kinds_id_fk": {
+          "name": "expenses_tax_kind_id_tax_kinds_id_fk",
           "tableFrom": "expenses",
           "columnsFrom": [
-            "payer_id"
+            "tax_kind_id"
           ],
-          "tableTo": "users",
+          "tableTo": "tax_kinds",
           "columnsTo": [
             "id"
           ],
@@ -1039,32 +1307,6 @@
           ],
           "onUpdate": "no action",
           "onDelete": "no action"
-        },
-        "expenses_tax_kind_id_tax_kinds_id_fk": {
-          "name": "expenses_tax_kind_id_tax_kinds_id_fk",
-          "tableFrom": "expenses",
-          "columnsFrom": [
-            "tax_kind_id"
-          ],
-          "tableTo": "tax_kinds",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "expenses_submit_team_id_teams_id_fk": {
-          "name": "expenses_submit_team_id_teams_id_fk",
-          "tableFrom": "expenses",
-          "columnsFrom": [
-            "submit_team_id"
-          ],
-          "tableTo": "teams",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1075,29 +1317,13 @@
           "name": "expenses_supply_krw_range",
           "value": "\"expenses\".\"supply_krw\" between 0 and 1000000000000000"
         },
-        "expenses_preview_vat_range": {
-          "name": "expenses_preview_vat_range",
-          "value": "\"expenses\".\"preview_vat\" between 0 and 1000000000000000"
-        },
-        "expenses_preview_withholding_range": {
-          "name": "expenses_preview_withholding_range",
-          "value": "\"expenses\".\"preview_withholding\" between 0 and 1000000000000000"
-        },
-        "expenses_preview_company_borne_range": {
-          "name": "expenses_preview_company_borne_range",
-          "value": "\"expenses\".\"preview_company_borne\" between 0 and 1000000000000000"
-        },
-        "expenses_preview_payable_range": {
-          "name": "expenses_preview_payable_range",
-          "value": "\"expenses\".\"preview_payable\" between 0 and 1000000000000000"
-        },
         "expenses_payee_account_no_digits": {
           "name": "expenses_payee_account_no_digits",
           "value": "\"expenses\".\"payee_account_no\" ~ '^[0-9]{6,20}$'"
         },
-        "expenses_submitted_at_kept": {
-          "name": "expenses_submitted_at_kept",
-          "value": "\"expenses\".\"status\" = 'draft' or \"expenses\".\"submitted_at\" is not null"
+        "expenses_round_kept": {
+          "name": "expenses_round_kept",
+          "value": "\"expenses\".\"status\" = 'draft' or \"expenses\".\"round\" > 0"
         },
         "expenses_recipient_count_positive": {
           "name": "expenses_recipient_count_positive",
@@ -1133,6 +1359,12 @@
         },
         "expense_id": {
           "name": "expense_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "round": {
+          "name": "round",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
@@ -1176,24 +1408,6 @@
         "pay_date": {
           "name": "pay_date",
           "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payee_bank": {
-          "name": "payee_bank",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payee_account_no": {
-          "name": "payee_account_no",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payee_account_holder": {
-          "name": "payee_account_holder",
-          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
@@ -1247,19 +1461,6 @@
         }
       },
       "foreignKeys": {
-        "payments_expense_id_expenses_id_fk": {
-          "name": "payments_expense_id_expenses_id_fk",
-          "tableFrom": "payments",
-          "columnsFrom": [
-            "expense_id"
-          ],
-          "tableTo": "expenses",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
         "payments_paid_by_users_id_fk": {
           "name": "payments_paid_by_users_id_fk",
           "tableFrom": "payments",
@@ -1285,6 +1486,21 @@
           ],
           "onUpdate": "no action",
           "onDelete": "no action"
+        },
+        "payments_round": {
+          "name": "payments_round",
+          "tableFrom": "payments",
+          "columnsFrom": [
+            "expense_id",
+            "round"
+          ],
+          "tableTo": "expense_rounds",
+          "columnsTo": [
+            "expense_id",
+            "round"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1306,10 +1522,6 @@
         "payments_payable_range": {
           "name": "payments_payable_range",
           "value": "\"payments\".\"payable\" between 0 and 1000000000000000"
-        },
-        "payments_payee_account_no_digits": {
-          "name": "payments_payee_account_no_digits",
-          "value": "\"payments\".\"payee_account_no\" ~ '^[0-9]{6,20}$'"
         },
         "payments_cancel_all_or_none": {
           "name": "payments_cancel_all_or_none",
@@ -1730,18 +1942,12 @@
         "key": {
           "name": "key",
           "type": "text",
-          "primaryKey": false,
+          "primaryKey": true,
           "notNull": true
         },
         "value": {
           "name": "value",
           "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "valid_from": {
-          "name": "valid_from",
-          "type": "date",
           "primaryKey": false,
           "notNull": true
         },
@@ -1755,15 +1961,7 @@
       },
       "indexes": {},
       "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "settings_key_valid_from_pk": {
-          "name": "settings_key_valid_from_pk",
-          "columns": [
-            "key",
-            "valid_from"
-          ]
-        }
-      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -2050,13 +2248,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "role": {
-          "name": "role",
-          "type": "role",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
         "active": {
           "name": "active",
           "type": "boolean",
@@ -2072,24 +2263,7 @@
           "default": 1
         }
       },
-      "indexes": {
-        "users_one_lead_per_team": {
-          "name": "users_one_lead_per_team",
-          "columns": [
-            {
-              "expression": "team_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "where": "\"users\".\"role\" = 'lead'",
-          "concurrently": false
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "users_team_id_teams_id_fk": {
           "name": "users_team_id_teams_id_fk",
@@ -2182,16 +2356,6 @@
         "expired"
       ]
     },
-    "public.role": {
-      "name": "role",
-      "schema": "public",
-      "values": [
-        "member",
-        "lead",
-        "finance",
-        "admin"
-      ]
-    },
     "public.source_kind": {
       "name": "source_kind",
       "schema": "public",
@@ -2223,6 +2387,15 @@
         "vat_added",
         "withholding",
         "company_borne"
+      ]
+    },
+    "public.vat_deductibility": {
+      "name": "vat_deductibility",
+      "schema": "public",
+      "values": [
+        "deductible",
+        "non_deductible",
+        "undetermined"
       ]
     }
   },

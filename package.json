@@ -15,6 +15,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/seed.ts",
+    "admin:install": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/admin-cli.ts install",
+    "admin:recover": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/admin-cli.ts recover",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "dup": "jscpd",

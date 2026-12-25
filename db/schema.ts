@@ -5,6 +5,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -17,11 +18,11 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { CAPABILITY_KEYS } from "../src/flow/capabilities";
+import type { RouteDef } from "../src/flow/route-types";
 import { ACCOUNT_NO_PATTERN, EVIDENCE_MAX_BYTES, MAX_WON } from "../src/limits";
 import type { TaxRule } from "../src/money/tax";
 
 // 값 목록의 정본. DB enum 과 TS 타입이 여기서 나온다.
-export const ROLES = ["member", "lead", "finance", "admin"] as const;
 export const EXPENSE_STATUSES = ["draft", "submitted", "approved", "rejected", "paid"] as const;
 export const EVENT_KINDS = ["approved", "rejected", "cancelled"] as const;
 export const TAX_RULES = [
@@ -31,6 +32,7 @@ export const TAX_RULES = [
   "company_borne",
 ] as const satisfies readonly TaxRule[];
 
+export const VAT_DEDUCTIBILITY = ["deductible", "non_deductible", "undetermined"] as const;
 export const DOCUMENT_TYPES = ["expense"] as const;
 export const ASSIGNEE_KINDS = ["team_lead", "role", "person"] as const;
 /** 결재 단계에 박는 원래 출처. */
@@ -51,10 +53,8 @@ export const ADMIN_EVENT_KINDS = [
 ] as const;
 export const REQUEST_STATUSES = ["pending", "approved", "rejected", "expired"] as const;
 
-export type Role = (typeof ROLES)[number];
 export type ExpenseStatus = (typeof EXPENSE_STATUSES)[number];
 
-export const roleEnum = pgEnum("role", ROLES);
 export const statusEnum = pgEnum("expense_status", EXPENSE_STATUSES);
 export const eventEnum = pgEnum("approval_event_kind", EVENT_KINDS);
 export const taxRuleEnum = pgEnum("tax_rule", TAX_RULES);
@@ -64,6 +64,7 @@ export const assigneeKindEnum = pgEnum("assignee_kind", ASSIGNEE_KINDS);
 export const sourceKindEnum = pgEnum("source_kind", SOURCE_KINDS);
 export const adminEventEnum = pgEnum("admin_event_kind", ADMIN_EVENT_KINDS);
 export const requestStatusEnum = pgEnum("admin_request_status", REQUEST_STATUSES);
+export const vatDeductibilityEnum = pgEnum("vat_deductibility", VAT_DEDUCTIBILITY);
 
 const id = () => integer().primaryKey().generatedAlwaysAsIdentity();
 const money = (name: string) => bigint(name, { mode: "number" });
@@ -74,7 +75,7 @@ const ref = (name: string, target: () => AnyPgColumn) => integer(name).reference
 const inRange = (name: string, column: AnyColumn) =>
   check(name, sql`${column} between 0 and ${sql.raw(String(MAX_WON))}`);
 
-/** 받는 계좌 3칸. 지출결의의 값을 지급 줄에 그대로 복사해 남긴다. */
+/** 받는 계좌 3칸. */
 const payee = () => ({
   payeeBank: text("payee_bank").notNull(),
   payeeAccountNo: text("payee_account_no").notNull(),
@@ -82,6 +83,36 @@ const payee = () => ({
 });
 const accountDigits = (name: string, column: AnyColumn) =>
   check(name, sql`${column} ~ ${sql.raw(`'${ACCOUNT_NO_PATTERN}'`)}`);
+
+/** 지출결의의 내용 칸. 낼 때 그대로 회차(expense_rounds)에 복사한다. */
+const content = () => ({
+  title: text().notNull(),
+  payeeName: text("payee_name").notNull(),
+  ...payee(),
+  supplyKrw: money("supply_krw").notNull(),
+  taxKindId: ref("tax_kind_id", () => taxKinds.id).notNull(),
+  categoryId: ref("category_id", () => expenseCategories.id).notNull(),
+  recipientCount: integer("recipient_count").notNull(),
+  evidenceDate: date("evidence_date").notNull(),
+  /** 부가세 공제 여부. 지금은 늘 「미정」(정하는 행동은 다음 계획). */
+  vatDeductibility: vatDeductibilityEnum("vat_deductibility").notNull().default("undetermined"),
+});
+/** 셈한 금액과 그 식. 회차(낼 때)와 지급(지급일)이 같은 모양으로 저장한다. */
+const taxAmounts = () => ({
+  vat: money("vat").notNull(),
+  withholding: money("withholding").notNull(),
+  companyBorne: money("company_borne").notNull(),
+  payable: money("payable").notNull(),
+  taxInputs: jsonb("tax_inputs").notNull(),
+  formula: text().notNull(),
+});
+type AmountColumns = Record<"vat" | "withholding" | "companyBorne" | "payable", AnyColumn>;
+const amountRanges = (table: string, t: AmountColumns) => [
+  inRange(`${table}_vat_range`, t.vat),
+  inRange(`${table}_withholding_range`, t.withholding),
+  inRange(`${table}_company_borne_range`, t.companyBorne),
+  inRange(`${table}_payable_range`, t.payable),
+];
 
 export const teams = pgTable("teams", {
   id: id(),
@@ -99,16 +130,10 @@ export const users = pgTable(
     teamId: integer("team_id")
       .notNull()
       .references(() => teams.id),
-    role: roleEnum().notNull(),
     /** 사람은 지우지 않고 비활성으로만 돌린다. */
     active: boolean().notNull().default(true),
     version: version(),
   },
-  (t) => [
-    uniqueIndex("users_one_lead_per_team")
-      .on(t.teamId)
-      .where(sql`${t.role} = 'lead'`),
-  ],
 );
 
 export const roles = pgTable("roles", {
@@ -273,17 +298,11 @@ export const adminChangeRequests = pgTable("admin_change_requests", {
   createdAt: at("created_at").notNull(),
 });
 
-/** 키마다 valid_from 이 기준일 이하인 가장 늦은 줄이 값이다. JSON null 은 SQL NULL 로 저장된다. */
-export const settings = pgTable(
-  "settings",
-  {
-    key: text().notNull(),
-    value: jsonb(),
-    validFrom: date("valid_from").notNull(),
-    version: version(),
-  },
-  (t) => [primaryKey({ columns: [t.key, t.validFrom] })],
-);
+export const settings = pgTable("settings", {
+  key: text().primaryKey(),
+  value: jsonb().notNull(),
+  version: version(),
+});
 
 export const expenses = pgTable(
   "expenses",
@@ -292,44 +311,19 @@ export const expenses = pgTable(
     authorId: integer("author_id")
       .notNull()
       .references(() => users.id),
-    title: text().notNull(),
-    payeeName: text("payee_name").notNull(),
-    ...payee(),
-    supplyKrw: money("supply_krw").notNull(),
-    taxRule: taxRuleEnum("tax_rule").notNull(),
-    recipientCount: integer("recipient_count").notNull(),
-    evidenceDate: date("evidence_date").notNull(),
+    ...content(),
     status: statusEnum().notNull(),
     currentSeq: integer("current_seq"),
     version: integer().notNull().default(1),
+    /** 지금까지 낸 횟수. 0 이면 낸 적 없음. */
     round: integer().notNull().default(0),
-    /** 제출 때 박는다. 비어 있으면 작성자가 아닌 관리자 누구나. */
-    payerId: integer("payer_id").references(() => users.id),
-    /** 비목·세금 종류. 과제 9 에서 필수가 된다. */
-    categoryId: ref("category_id", () => expenseCategories.id),
-    taxKindId: ref("tax_kind_id", () => taxKinds.id),
-    /** 아래 셋은 제출 때 박는 이번 회차의 결재 근거. */
-    selfHandling: boolean("self_handling"),
-    submitTeamId: ref("submit_team_id", () => teams.id),
-    routeSnapshot: jsonb("route_snapshot"),
-    previewVat: money("preview_vat"),
-    previewWithholding: money("preview_withholding"),
-    previewCompanyBorne: money("preview_company_borne"),
-    previewPayable: money("preview_payable"),
-    previewFormula: text("preview_formula"),
-    /** 마지막으로 제출한 시각. 지급일의 아래 한계. */
-    submittedAt: at("submitted_at"),
     createdAt: at("created_at").notNull(),
     updatedAt: at("updated_at").notNull(),
   },
   (t) => [
     inRange("expenses_supply_krw_range", t.supplyKrw),
-    inRange("expenses_preview_vat_range", t.previewVat),
-    inRange("expenses_preview_withholding_range", t.previewWithholding),
-    inRange("expenses_preview_company_borne_range", t.previewCompanyBorne),
-    inRange("expenses_preview_payable_range", t.previewPayable),
     accountDigits("expenses_payee_account_no_digits", t.payeeAccountNo),
-    check("expenses_submitted_at_kept", sql`${t.status} = 'draft' or ${t.submittedAt} is not null`),
+    check("expenses_round_kept", sql`${t.status} = 'draft' or ${t.round} > 0`),
     check("expenses_recipient_count_positive", sql`${t.recipientCount} >= 1`),
     check(
       "expenses_seq_only_submitted",
@@ -338,32 +332,74 @@ export const expenses = pgTable(
   ],
 );
 
+/** (expense_id, round) 로 회차를 가리키는 외래 키. */
+const roundKey = (name: string, expenseId: AnyPgColumn, round: AnyPgColumn) =>
+  foreignKey({
+    name,
+    columns: [expenseId, round],
+    foreignColumns: [expenseRounds.expenseId, expenseRounds.round],
+  });
+
+/** 낼 때의 사본. 덧붙이기만 한다(0001_guards). 승인·지급은 expenses 가 아니라 이것을 읽는다. */
+export const expenseRounds = pgTable(
+  "expense_rounds",
+  {
+    expenseId: ref("expense_id", () => expenses.id).notNull(),
+    round: integer().notNull(),
+    submittedAt: at("submitted_at").notNull(),
+    ...content(),
+    categoryName: text("category_name").notNull(),
+    teamId: ref("team_id", () => teams.id).notNull(),
+    teamName: text("team_name").notNull(),
+    /** 낼 때의 본인 처리 스위치. */
+    selfHandling: boolean("self_handling").notNull(),
+    ...taxAmounts(),
+    routeSnapshot: jsonb("route_snapshot").$type<RouteDef>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.expenseId, t.round] }),
+    inRange("expense_rounds_supply_krw_range", t.supplyKrw),
+    ...amountRanges("expense_rounds", t),
+    accountDigits("expense_rounds_payee_account_no_digits", t.payeeAccountNo),
+  ],
+);
+
+/** 그 회차에 붙어 있던 증빙. 덧붙이기만 한다. */
+export const expenseRoundFiles = pgTable(
+  "expense_round_files",
+  {
+    expenseId: integer("expense_id").notNull(),
+    round: integer().notNull(),
+    fileId: ref("file_id", () => evidenceFiles.id).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.expenseId, t.round, t.fileId] }),
+    roundKey("expense_round_files_round", t.expenseId, t.round),
+  ],
+);
+
 export const approvalSteps = pgTable(
   "approval_steps",
   {
     id: id(),
-    expenseId: integer("expense_id")
-      .notNull()
-      .references(() => expenses.id),
+    expenseId: integer("expense_id").notNull(),
     round: integer().notNull(),
     seq: integer().notNull(),
-    approverRole: roleEnum("approver_role").notNull(),
-    approverId: integer("approver_id").references(() => users.id),
-    isPay: boolean("is_pay").notNull().default(false),
-    /** 원래 출처. 바뀌지 않는다. 과제 10 에서 필수가 된다. */
-    sourceKind: sourceKindEnum("source_kind"),
+    isPay: boolean("is_pay").notNull(),
+    /** 원래 출처. 바뀌지 않는다. */
+    sourceKind: sourceKindEnum("source_kind").notNull(),
     sourceTeamId: ref("source_team_id", () => teams.id),
     sourceRoleId: ref("source_role_id", () => roles.id),
     sourceUserId: ref("source_user_id", () => users.id),
-    /** 지금 담당자. 과제 10 에서 필수가 된다. */
-    actorId: ref("actor_id", () => users.id),
+    /** 담당자. */
+    actorId: ref("actor_id", () => users.id).notNull(),
   },
   (t) => [
     unique("approval_steps_order").on(t.expenseId, t.round, t.seq),
-    check(
-      "approval_steps_approver_pinned",
-      sql`(${t.approverRole} = 'admin') = (${t.approverId} is null)`,
-    ),
+    uniqueIndex("approval_steps_one_pay")
+      .on(t.expenseId, t.round)
+      .where(sql`${t.isPay}`),
+    roundKey("approval_steps_round", t.expenseId, t.round),
   ],
 );
 
@@ -385,18 +421,12 @@ export const payments = pgTable(
   "payments",
   {
     id: id(),
-    expenseId: integer("expense_id")
-      .notNull()
-      .references(() => expenses.id),
-    vat: money("vat").notNull(),
-    withholding: money("withholding").notNull(),
-    companyBorne: money("company_borne").notNull(),
-    payable: money("payable").notNull(),
-    taxInputs: jsonb("tax_inputs").notNull(),
-    formula: text().notNull(),
+    expenseId: integer("expense_id").notNull(),
+    /** 지급한 회차. 받는 계좌는 그 회차의 것이다. */
+    round: integer().notNull(),
+    ...taxAmounts(),
     /** 사람이 정한 지급일. 원천징수·회사 대납 세율의 기준일. */
     payDate: date("pay_date").notNull(),
-    ...payee(),
     paidAt: at("paid_at").notNull(),
     paidBy: integer("paid_by")
       .notNull()
@@ -406,11 +436,8 @@ export const payments = pgTable(
     cancelReason: text("cancel_reason"),
   },
   (t) => [
-    inRange("payments_vat_range", t.vat),
-    inRange("payments_withholding_range", t.withholding),
-    inRange("payments_company_borne_range", t.companyBorne),
-    inRange("payments_payable_range", t.payable),
-    accountDigits("payments_payee_account_no_digits", t.payeeAccountNo),
+    ...amountRanges("payments", t),
+    roundKey("payments_round", t.expenseId, t.round),
     check(
       "payments_cancel_all_or_none",
       sql`num_nulls(${t.cancelledAt}, ${t.cancelledBy}, ${t.cancelReason}) in (0, 3)`,
@@ -438,6 +465,10 @@ export const evidenceFiles = pgTable(
       .notNull()
       .references(() => users.id),
     uploadedAt: at("uploaded_at").notNull(),
+    /** 다음에 낼 때 넣을 것인가. 낸 적 있는 파일은 지우지 않고 이것만 끈다. */
+    inNextRound: boolean("in_next_round").notNull().default(true),
+    /** 계좌 증빙 표시. 규칙은 다음 계획에서 붙인다. */
+    isAccountDoc: boolean("is_account_doc").notNull().default(false),
   },
   (t) => [
     check(
