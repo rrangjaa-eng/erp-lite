@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getDb, type Db, type Tx } from "../../db/client";
+import { getDb, snapshot, type Db, type Tx } from "../../db/client";
 import { systemClock, type Clock } from "../time";
 import { AppError, result } from "./errors";
 import { attachEvidence, commit, readEvidence } from "./evidence";
@@ -14,13 +14,22 @@ import { createExpense, transition, type TransitionInput } from "./transition";
 
 export type { Result } from "./errors";
 
-/** 화면이 읽는 것의 공통 순서: 로그인 사용자 → 한 트랜잭션에서 fn. */
-export function read<T>(fn: (tx: Tx, actor: Actor) => Promise<T>) {
+/**
+ * 화면이 읽는 것의 공통 순서: 로그인 사용자 → 한 시점을 읽는 트랜잭션에서 fn.
+ * 읽기 전에 써야 하는 것(기한 지난 요청)은 prepare 로 따로 확정한다. 둘은 같은 시각을 본다.
+ */
+export function read<T>(
+  fn: (tx: Tx, actor: Actor, clock: Clock) => Promise<T>,
+  prepare?: (tx: Tx, clock: Clock) => Promise<unknown>,
+) {
   return () =>
     result(async () => {
       const db = getDb();
       const actor = await currentActor(db);
-      return db.transaction((tx) => fn(tx, actor));
+      const at = systemClock.now();
+      const clock: Clock = { now: () => at };
+      if (prepare) await db.transaction((tx) => prepare(tx, clock));
+      return snapshot(db, (tx) => fn(tx, actor, clock));
     });
 }
 
@@ -100,14 +109,14 @@ export const payAction = step(
 export const payManyAction = request(input.payManyInput, payMany, pays);
 export const payPreviewAction = request(
   input.payPreviewInput,
-  (db, actor, clock, data) => db.transaction((tx) => payPreview(tx, actor, clock, data)),
+  (db, actor, clock, data) => snapshot(db, (tx) => payPreview(tx, actor, clock, data)),
   pays,
 );
 export const cancelPaymentAction = step("cancel_payment", input.cancelPaymentInput, ({ reason }) => ({
   reason,
 }));
-export const revealAccountAction = action(input.revealAccountInput, (tx, actor, _clock, data) =>
-  revealAccount(tx, actor, data.expenseId, data.round),
+export const revealAccountAction = request(input.revealAccountInput, (db, actor, _clock, data) =>
+  snapshot(db, (tx) => revealAccount(tx, actor, data.expenseId, data.round)),
 );
 // 파일 검증은 attachEvidence 가 한다.
 export const attachEvidenceAction = request(z.unknown(), attachEvidence);

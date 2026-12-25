@@ -480,3 +480,56 @@ describe("결재가 막힌 곳", () => {
     expect(await t.db.select().from(expenses)).toHaveLength(1);
   });
 });
+
+/**
+ * 화면이 table 을 읽으려는 순간에 다른 접속의 쓰기가 확정되게 한다.
+ * table 을 잠가 화면을 세운 뒤, 같은 트랜잭션에서 고치고 커밋한다.
+ */
+async function writtenMidRead<T>(table: string, write: string, read: () => Promise<T>) {
+  const writer = await t.sql.reserve();
+  try {
+    await writer`begin`;
+    await writer.unsafe(`lock table ${table} in access exclusive mode`);
+    const reading = read();
+    for (let i = 0; ; i++) {
+      const [row] = await t.sql`select count(*)::int as n from pg_locks
+        where locktype = 'relation' and not granted`;
+      if (row!.n > 0) break;
+      if (i > 500) throw new Error("화면이 잠금에 닿지 않았다");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await writer.unsafe(write);
+    await writer`commit`;
+    return await reading;
+  } finally {
+    writer.release();
+  }
+}
+
+describe("화면은 한 시점을 읽는다", () => {
+  it("읽는 사이에 대기 요청이 결정돼도 「결재가 막힌 곳」은 뜬다", async () => {
+    await company("c2");
+    const a = await load();
+    login("F");
+    value(await a.saveTeamAction(await teamForm("영업1", { leadUserId: ids.user("F") })));
+    const screen = value(
+      await writtenMidRead(
+        "admin_events",
+        "update admin_change_requests set status = 'rejected'",
+        () => a.blockedPageData(),
+      ),
+    );
+    expect(screen.e).toMatchObject([{ change: { kind: "team" } }]);
+  });
+
+  it("읽는 사이에 팀 이름이 바뀌어도 「사람」 화면은 읽기 시작한 때의 모습이다", async () => {
+    const a = await load();
+    login("A");
+    const before = value(await a.peoplePageData());
+    // 역할 표에서 세운다. 팀 목록은 그 뒤에 읽는다.
+    const after = value(
+      await writtenMidRead("roles", "update teams set name = name || '!'", () => a.peoplePageData()),
+    );
+    expect(after.teams).toEqual(before.teams);
+  });
+});

@@ -2,11 +2,13 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { roleCapabilities, roles, teams, userRoles } from "../../db/schema";
 import { loadActor } from "../../src/flow/access";
+import { blockedScreen } from "../../src/flow/blocked-screen";
 import type { Capability } from "../../src/flow/capabilities";
 import type { Actor } from "../../src/flow/permissions";
 import { getExpense, listExpenses, revealAccount } from "../../src/flow/queries";
 import { fixedClock } from "../helpers/clock";
 import { DATABASE_URL, openTestDb } from "../helpers/db";
+import { deactivate } from "../helpers/admin";
 import { approveAll, draft, sample } from "../helpers/flow";
 
 const jar = new Map<string, string>();
@@ -117,6 +119,18 @@ describe("보는 범위", () => {
     expect(await list(u.lead)).toMatchObject([{ title: "강의료" }]);
     // 2회차 담당자는 1회차를 보지 못한다(참여하지 않았다).
     expect((await detail(e.id, u.other)).rounds.map((r) => r.round)).toEqual([2]);
+  });
+
+  it("막힌 곳의 제목도 볼 수 있는 회차의 것이다", async () => {
+    const e = await twoRounds();
+    const viewer = await grant(u.lead, "settings.tax");
+    await deactivate(t.db, u.other.id);
+    const titleFor = async (actor: Actor) => {
+      const screen = await t.db.transaction((tx) => blockedScreen(tx, actor, clock));
+      return screen.b.find((s) => s.expenseId === e.id)!.title;
+    };
+    expect(await titleFor(viewer)).toBe(sample.title);
+    expect(await titleFor(u.admin)).toBe(NEXT.title);
   });
 
   it("넘겨준 담당자도 자기가 참여한 회차는 계속 본다", async () => {

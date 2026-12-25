@@ -14,7 +14,7 @@ import { eligibleStepsOf } from "../../src/flow/resolve";
 import { loadActor } from "../../src/flow/access";
 import { transition } from "../../src/flow/transition";
 import { expectedFor } from "../helpers/flow";
-import { teams } from "../../db/schema";
+import { expenses, teams } from "../../db/schema";
 import { eq } from "drizzle-orm";
 import { addDays } from "../../src/time";
 import {
@@ -183,7 +183,13 @@ describe("ⓔ·ⓕ", () => {
       .values([request(daysAgo(7)), request(daysAgo(8))])
       .returning();
     expect((await blocked()).e).toEqual([
-      { requestId: fresh!.id, requestedBy: ids.user("F"), createdAt: daysAgo(7).toISOString() },
+      {
+        requestId: fresh!.id,
+        requestedBy: ids.user("F"),
+        createdAt: daysAgo(7).toISOString(),
+        change: {},
+        reason: null,
+      },
     ]);
     const statuses = await t.db.select().from(adminChangeRequests).orderBy(adminChangeRequests.id);
     expect(statuses.map((r) => r.status)).toEqual(["pending", "expired"]);
@@ -222,10 +228,10 @@ describe("ⓔ·ⓕ", () => {
 
     const { f } = await blocked();
     expect(f.recentSelf).toEqual([
-      { expenseId: recent.expenseId, at: daysAgo(30).toISOString() },
+      { expenseId: recent.expenseId, at: daysAgo(30).toISOString(), docNo: expect.any(String), authorId: z },
     ]);
     expect(f.alone).toEqual([
-      { eventId: events[1]!.id, at: daysAgo(1).toISOString(), kind: "company" },
+      { eventId: events[1]!.id, at: daysAgo(1).toISOString(), kind: "company", actorId: z },
     ]);
     expect(f.switch).toEqual({ enabled: true, by: z, at: daysAgo(1).toISOString() });
   });
@@ -265,7 +271,11 @@ describe("최근 본인 처리", () => {
     await approveStep(t.db, made.stepIds[0]!, y, at);
     const actor = await t.db.transaction((tx) => loadActor(tx, z));
     const expected = await expectedFor(t.db, made.expenseId, "2026-12-24");
-    let version = 1;
+    // 승인 기록이 version 을 올렸으니 화면처럼 지금 값을 읽는다.
+    let [{ version }] = (await t.db
+      .select({ version: expenses.version })
+      .from(expenses)
+      .where(eq(expenses.id, made.expenseId))) as [{ version: number }];
     const run = async (action: "pay" | "cancel_payment" | "cancel_approval") => {
       ({ version } = await t.db.transaction((tx) =>
         transition(tx, made.expenseId, action, actor, clock, {

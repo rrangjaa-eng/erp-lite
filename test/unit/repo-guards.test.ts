@@ -26,3 +26,8 @@ it("업로드 본문 상한은 limits.ts 에서 계산한다", async () => {
   expect(EVIDENCE_BODY_LIMIT_MB * 1024 * 1024).toBeGreaterThan(EVIDENCE_MAX_BYTES);
   expect(readFileSync("next.config.ts", "utf8")).not.toMatch(/\d+mb/);
 });
+
+// 내용은 보는 사람의 회차에 맞춰 나가야 한다(지출 §4-4). queries.ts 의 readShown 을 거치지 않고 제목을 고르지 않는다.
+it("지출결의의 지금 제목을 바로 읽는 곳이 없다", () => {
+  expect(files.filter((f) => /\bexpenses\.title\b/.test(readFileSync(f, "utf8")))).toEqual([]);
+});

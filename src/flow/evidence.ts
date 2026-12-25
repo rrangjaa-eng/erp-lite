@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import type { Db, Tx } from "../../db/client";
+import { snapshot, type Db, type Tx } from "../../db/client";
 import { evidenceFiles, expenseRoundFiles } from "../../db/schema";
 import type { Clock } from "../time";
 import { AppError } from "./errors";
@@ -86,7 +86,7 @@ export async function attachEvidence(db: Db, actor: Actor, clock: Clock, raw: un
 
 /** 볼 수 없으면 NOT_FOUND, 계좌 증빙인데 계좌를 못 보면 FORBIDDEN. */
 export async function readEvidence(db: Db, actor: Actor, fileId: number) {
-  const file = await db.transaction(async (tx) => {
+  const file = await snapshot(db, async (tx) => {
     const [row] = await tx.select().from(evidenceFiles).where(eq(evidenceFiles.id, fileId));
     if (!row) throw new AppError("NOT_FOUND");
     const loaded = await loadExpense(tx, actor, row.expenseId);

@@ -6,6 +6,7 @@ import { teams, userRoles, users } from "../../db/schema";
 import { getDb } from "../../db/client";
 import { read, request } from "./action";
 import { previewAdminChange, adminWrite, revertAdminEvent } from "./admin";
+import { expireOldRequests } from "./admin-expiry";
 import type { AdminChange } from "./admin-apply";
 import { adminNav, peopleScreen, teamsScreen } from "./admin-queries";
 import { decideRequest } from "./admin-requests";
@@ -15,7 +16,6 @@ import { AppError, result } from "./errors";
 import * as input from "./input";
 import type { Actor } from "./permissions";
 import { currentActor } from "./session";
-import { systemClock } from "../time";
 
 export type { AdminPreview, AdminResult } from "./admin";
 
@@ -149,4 +149,4 @@ export const settingsMenu = () =>
 
 export const peoplePageData = read(peopleScreen);
 export const teamsPageData = read(teamsScreen);
-export const blockedPageData = read((tx, actor) => blockedScreen(tx, actor, systemClock));
+export const blockedPageData = read(blockedScreen, expireOldRequests);

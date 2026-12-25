@@ -40,14 +40,17 @@ type Round = typeof expenseRounds.$inferSelect;
 const shownAs = (actor: Actor, expense: Expense, latest: Round | undefined): Expense =>
   seesCurrent(actor, expense.authorId) ? expense : { ...expense, ...contentOf(latest!) };
 
-export async function listExpenses(tx: Tx, who: Actor) {
-  const actor = await loadActor(tx, who.id);
+/**
+ * 지출결의 내용(제목·금액·받는 분)을 그 사람에게 보여 줄 모습으로 읽는 한 자리(지출 §4-4).
+ * 안 보이는 건은 빠지고, 지난 회차 참여자는 볼 수 있는 회차의 내용만 받는다.
+ */
+export async function readShown(tx: Tx, actor: Actor, where?: SQL, limit = LIST_ROW_LIMIT) {
   const rows = await tx
     .select()
     .from(expenses)
-    .where(visibleTo(actor))
+    .where(and(visibleTo(actor), where))
     .orderBy(desc(expenses.id))
-    .limit(LIST_ROW_LIMIT);
+    .limit(limit);
   const hidden = rows.filter((e) => !seesCurrent(actor, e.authorId)).map((e) => e.id);
   const rounds = await tx
     .select()
@@ -56,7 +59,12 @@ export async function listExpenses(tx: Tx, who: Actor) {
     .orderBy(asc(expenseRounds.round));
   // 뒤의 회차가 앞의 것을 덮어, 건마다 볼 수 있는 마지막 회차가 남는다.
   const latest = new Map(rounds.map((r) => [r.expenseId, r]));
-  return rows.map((e) => maskAccount(shownAs(actor, e, latest.get(e.id))));
+  return rows.map((e) => shownAs(actor, e, latest.get(e.id)));
+}
+
+export async function listExpenses(tx: Tx, who: Actor) {
+  const actor = await loadActor(tx, who.id);
+  return (await readShown(tx, actor)).map(maskAccount);
 }
 
 /** 결재함·지급 대상의 공통 읽기: 내용과 금액은 이번 회차의 것. 행 수 상한과 계좌 가림은 늘 같다. */

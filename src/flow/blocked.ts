@@ -16,7 +16,7 @@ import {
 } from "../../db/schema";
 import { addDays, kstDate, todayKst, type Clock } from "../time";
 import { capabilitiesByUser, holdsCap, userIdsWhere } from "./access";
-import { withoutCapability } from "./admin-apply";
+import { withoutCapability, type AdminChange } from "./admin-apply";
 import { expireOldRequests } from "./admin-expiry";
 import type { Capability } from "./capabilities";
 import { receiverQualified } from "./qualify";
@@ -151,7 +151,7 @@ const RECENT_DAYS = 30;
 /** 최근 30일에 본인이 승인·지급했거나 지급 담당으로 돌려보낸 건. 취소한 승인·지급은 빼고 본다. */
 async function recentSelfHandled(tx: Tx, isRecent: (at: Date) => boolean) {
   const decided = await tx
-    .select({ expenseId: expenses.id, at: approvalEvents.at })
+    .select({ expenseId: expenses.id, docNo: expenses.docNo, authorId: expenses.authorId, at: approvalEvents.at })
     .from(approvalEvents)
     .innerJoin(approvalSteps, eq(approvalSteps.id, approvalEvents.stepId))
     .innerJoin(expenses, eq(expenses.id, approvalSteps.expenseId))
@@ -170,16 +170,16 @@ async function recentSelfHandled(tx: Tx, isRecent: (at: Date) => boolean) {
       ),
     );
   const paid = await tx
-    .select({ expenseId: expenses.id, at: payments.paidAt })
+    .select({ expenseId: expenses.id, docNo: expenses.docNo, authorId: expenses.authorId, at: payments.paidAt })
     .from(payments)
     .innerJoin(expenses, eq(expenses.id, payments.expenseId))
     .where(and(eq(payments.paidBy, expenses.authorId), isNull(payments.cancelledAt)));
 
-  const latest = new Map<number, Date>();
+  const latest = new Map<number, (typeof paid)[number]>();
   for (const row of [...decided, ...paid].sort((a, b) => a.at.getTime() - b.at.getTime())) {
-    if (isRecent(row.at)) latest.set(row.expenseId, row.at);
+    if (isRecent(row.at)) latest.set(row.expenseId, row);
   }
-  return [...latest].map(([expenseId, at]) => ({ expenseId, at: at.toISOString() }));
+  return [...latest.values()].map((row) => ({ ...row, at: row.at.toISOString() }));
 }
 
 export async function blockedList(tx: Tx, now: Clock) {
@@ -218,6 +218,8 @@ export async function blockedList(tx: Tx, now: Clock) {
       requestId: r.id,
       requestedBy: r.requestedBy,
       createdAt: r.createdAt.toISOString(),
+      change: r.change as AdminChange,
+      reason: r.reason,
     })),
     f: {
       switch: {
@@ -229,7 +231,8 @@ export async function blockedList(tx: Tx, now: Clock) {
       recentSelf: await recentSelfHandled(tx, isRecent),
       alone: alone
         .filter((e) => isRecent(e.at))
-        .map((e) => ({ eventId: e.id, at: e.at.toISOString(), kind: e.kind })),
+        // alone 은 사람이 바꾼 기록에만 선다.
+        .map((e) => ({ eventId: e.id, at: e.at.toISOString(), kind: e.kind, actorId: e.actorId! })),
     },
   };
 }
