@@ -13,7 +13,7 @@ importers:
         version: 0.45.4(postgres@4.3.0)
       next:
         specifier: 16.5.3
-        version: 16.5.3(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 16.5.3(@playwright/test@1.63.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       postgres:
         specifier: ^4.3.0
         version: 4.3.0
@@ -27,6 +27,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@playwright/test':
+        specifier: 1.63.0
+        version: 1.63.0
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
@@ -855,6 +858,11 @@ packages:
   '@oxc-project/types@0.164.0':
     resolution: {integrity: sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g==}
 
+  '@playwright/test@1.63.0':
+    resolution: {integrity: sha512-oxMK4vllB9RK5NQ2l1pq1IfOf2AvnEuj/vYGDj0H2nMtmtZpKtCwt/l00GEO6xjGfpBNAvjovvYdCm50dRQkpQ==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   '@rolldown/binding-android-arm-eabi@1.6.0':
     resolution: {integrity: sha512-YMjMgmqf/nk+tzo2uKPmggduG4Ep9PU55Q9neFpo1b22ptLEl0+Ojww4pPh9uFaI7En7ylfX/RUh9WU6RBGq6w==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -1582,6 +1590,16 @@ packages:
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
+
+  playwright-core@1.63.0:
+    resolution: {integrity: sha512-rYCsBF/M5HjUch52bbtVONEFjv6Xu8sm8h72dNlR5bzIE1fvC/bxgspzkjSfU+MweEMmPM8KJebG6nnyxo5mCg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  playwright@1.63.0:
+    resolution: {integrity: sha512-+7ziBLidS4NaNCdt57SUDT+wYmmd5fmiQejUic/kb+YsYSCPyOOE9sebzMjNmQrsnNpDJqd4WHvV/8lfKfUDUg==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   postcss@8.5.23:
     resolution: {integrity: sha512-g50586zr4bZmwFiTlflMu8E0bDTb5I5gertgwAKmsdUlTQIhZtunzUlD1WSzwcVWPoAVpsrA6vlfCD7oXvRwgg==}
@@ -2329,6 +2347,10 @@ snapshots:
 
   '@oxc-project/types@0.164.0': {}
 
+  '@playwright/test@1.63.0':
+    dependencies:
+      playwright: 1.63.0
+
   '@rolldown/binding-android-arm-eabi@1.6.0':
     optional: true
 
@@ -2916,7 +2938,7 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
-  next@16.5.3(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  next@16.5.3(@playwright/test@1.63.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@next/env': 16.5.3
       '@next/safe-image-optimization': 0.0.5
@@ -2936,6 +2958,7 @@ snapshots:
       '@next/swc-linux-x64-musl': 16.5.3
       '@next/swc-win32-arm64-msvc': 16.5.3
       '@next/swc-win32-x64-msvc': 16.5.3
+      '@playwright/test': 1.63.0
       sharp: 0.35.6(@types/node@22.20.8)
     transitivePeerDependencies:
       - '@babel/core'
@@ -2969,6 +2992,12 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  playwright-core@1.63.0: {}
+
+  playwright@1.63.0:
+    dependencies:
+      playwright-core: 1.63.0
 
   postcss@8.5.23:
     dependencies:

@@ -37,3 +37,4 @@
 - D-035 (2026-12-25) 결재 자격의 정의는 SQL 함수 `step_qualified` 하나(앱과 트리거가 같이 부른다).
 - D-036 (2026-12-25) 담당 바꾸기는 reassign 기록 INSERT 트리거만 `actor_id` 를 바꾼다.
 - D-037 (2026-12-25) Pretendard 는 `public/fonts/pretendard/` 의 조각(dynamic subset) 92개(약 3.1MB, OFL)를 저장소에 둔다(사용자 카드 22:09, D-030의 대기 해소). 전체 한 파일은 디자인 폴더에 없고, 조각은 화면에 나온 글자 것만 받는다. 가리키는 곳은 `app/globals.css` 의 `@import` 하나.
+- D-038 (2026-12-25) `pnpm e2e` 는 개발 서버(`next dev`)와 매번 새로 만드는 `erp_e2e` DB 로 돈다(`@playwright/test` 설치는 사용자 카드 22:09). 운영 빌드의 개발 로그인 거절(`session.ts`)은 그대로 두고 시험용 우회 설정도 만들지 않는다(`bridge.test.ts` 가 지킴). CLAUDE.md §4 의 `CI=true` 빌드 화면 확인은 실제 로그인이 생기기 전에는 개발 서버 실측이 대신한다. `next dev` 가 AGENTS.md 를 쓰는 기능은 `next.config.ts` 에서 껐다.
