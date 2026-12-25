@@ -219,15 +219,57 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
     OR manages_expense(p_user, p_expense)
 $$;
 --> statement-breakpoint
+-- 결재 기록·지급을 확인하기 전에 부른다. 지출결의 줄을 고쳐 잡아(값은 그대로) 같은 건의 쓰기를
+-- 커밋까지 한 줄로 세운다. 그 뒤의 질의는 앞서 쓴 것을 본다(REPEATABLE READ 면 직렬화 오류).
+-- 담당자는 문장이 끝날 때(apply_reassign) 바뀌므로, 아직 안 바뀐 넘기기가 있으면 그 뒤 쓰기는 거부한다.
+CREATE FUNCTION lock_expense_records(p_expense integer) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE expenses SET version = version WHERE id = p_expense;
+  IF EXISTS (SELECT 1 FROM approval_steps s
+      WHERE s.expense_id = p_expense AND s.actor_id <> (SELECT v.to_actor_id FROM approval_events v
+        WHERE v.step_id = s.id AND v.kind = 'reassign' ORDER BY v.id DESC LIMIT 1)) THEN
+    RAISE EXCEPTION 'an earlier reassign in this statement is not applied yet';
+  END IF;
+END;
+$$;
+--> statement-breakpoint
+-- 담당 바꾸기 조건(지출 §3-6·§4-5). 담당자가 아닌 관리자가 쓴다.
+CREATE FUNCTION check_reassign(p_event approval_events, p_step approval_steps)
+RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT manages_expense(p_event.actor_id, p_step.expense_id) THEN
+    RAISE EXCEPTION 'reassign needs expense.manage on another''s expense';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM expenses e
+      WHERE e.id = p_step.expense_id AND e.status IN ('submitted', 'approved')
+        AND e.round = p_step.round AND e.current_seq = p_step.seq) THEN
+    RAISE EXCEPTION 'reassign: not the current turn';
+  END IF;
+  IF approval_step_completed(p_step.id) THEN
+    RAISE EXCEPTION 'reassign: the step is already approved';
+  END IF;
+  IF p_event.from_actor_id IS DISTINCT FROM p_step.actor_id THEN
+    RAISE EXCEPTION 'reassign: from is not the current actor';
+  END IF;
+  IF p_event.to_actor_id = p_step.actor_id THEN
+    RAISE EXCEPTION 'reassign: same actor';
+  END IF;
+  IF NOT step_qualified(p_step.id, p_event.to_actor_id, true) THEN
+    RAISE EXCEPTION 'reassign: receiver is not qualified';
+  END IF;
+END;
+$$;
+--> statement-breakpoint
 CREATE FUNCTION check_decision_actor() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   step approval_steps;
 BEGIN
-  -- 담당 바꾸기는 담당자가 아닌 관리자가 쓴다. 조건은 apply_reassign 이 본다.
+  PERFORM lock_expense_records((SELECT expense_id FROM approval_steps WHERE id = NEW.step_id));
+  SELECT * INTO step FROM approval_steps WHERE id = NEW.step_id;
   IF NEW.kind = 'reassign' THEN
+    PERFORM check_reassign(NEW, step);
     RETURN NEW;
   END IF;
-  SELECT * INTO step FROM approval_steps WHERE id = NEW.step_id;
   IF NEW.kind = 'approved' AND step.is_pay THEN
     RAISE EXCEPTION 'pay step cannot be approved';
   END IF;
@@ -244,32 +286,11 @@ $$;
 CREATE TRIGGER approval_events_actor BEFORE INSERT ON approval_events
   FOR EACH ROW EXECUTE FUNCTION check_decision_actor();
 --> statement-breakpoint
--- 담당 바꾸기: actor_id 를 바꾸는 길은 이 기록을 넣는 것뿐이다(지출 §3-6·§4-5).
+-- 담당 바꾸기: actor_id 를 바꾸는 길은 이 기록을 넣는 것뿐이다. 조건은 위 BEFORE 가 봤다.
 -- AFTER 라야 한다: ON CONFLICT 로 기록이 안 들어가면 담당자도 바뀌지 않는다.
 CREATE FUNCTION apply_reassign() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-  step approval_steps;
 BEGIN
-  -- 기록의 외래 키가 이미 이 줄을 KEY SHARE 로 잡았다. 그와 부딪히지 않는 세기로 잠근다.
-  SELECT * INTO step FROM approval_steps WHERE id = NEW.step_id FOR NO KEY UPDATE;
-  IF NOT manages_expense(NEW.actor_id, step.expense_id) THEN
-    RAISE EXCEPTION 'reassign needs expense.manage on another''s expense';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM expenses e
-      WHERE e.id = step.expense_id AND e.status IN ('submitted', 'approved')
-        AND e.round = step.round AND e.current_seq = step.seq) THEN
-    RAISE EXCEPTION 'reassign: not the current turn';
-  END IF;
-  IF NEW.from_actor_id IS DISTINCT FROM step.actor_id THEN
-    RAISE EXCEPTION 'reassign: from is not the current actor';
-  END IF;
-  IF NEW.to_actor_id = step.actor_id THEN
-    RAISE EXCEPTION 'reassign: same actor';
-  END IF;
-  IF NOT step_qualified(step.id, NEW.to_actor_id, true) THEN
-    RAISE EXCEPTION 'reassign: receiver is not qualified';
-  END IF;
-  UPDATE approval_steps SET actor_id = NEW.to_actor_id WHERE id = step.id;
+  UPDATE approval_steps SET actor_id = NEW.to_actor_id WHERE id = NEW.step_id;
   RETURN NULL;
 END;
 $$;
@@ -279,6 +300,7 @@ CREATE TRIGGER approval_events_reassign AFTER INSERT ON approval_events
 --> statement-breakpoint
 CREATE FUNCTION check_payment() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  PERFORM lock_expense_records(NEW.expense_id);
   IF NOT EXISTS (SELECT 1 FROM approval_steps s
       WHERE s.expense_id = NEW.expense_id AND s.round = NEW.round AND s.is_pay
         AND s.actor_id = NEW.paid_by) THEN
