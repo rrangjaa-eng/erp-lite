@@ -1,5 +1,5 @@
 import { eq, or, sql, type SQL } from "drizzle-orm";
-import { approvalSteps, expenseRounds, expenses } from "../../db/schema";
+import { approvalEvents, approvalSteps, expenseRounds, expenses } from "../../db/schema";
 import type { Actor } from "./access";
 import type { ErrorCode } from "./errors";
 import { IN_FLIGHT, type Action } from "./machine";
@@ -86,13 +86,36 @@ export function can(actor: Actor, action: Action | "view_account", f: Facts): Er
   }
 }
 
-/** 보는 범위의 유일한 자리. 목록·상세(404)·행동 전 조회가 함께 쓴다. */
+// 보는 범위(지출 §4-4)의 유일한 자리. 목록·상세(404)·계좌·증빙·행동 전 조회가 함께 쓴다.
+
+/** 지금 고치는 내용(아직 안 낸 수정)까지 보는가. 그 밖에는 볼 수 있는 회차의 제출본만 본다. */
+export const seesCurrent = (actor: Actor, authorId: number): boolean =>
+  actor.id === authorId || actor.caps.has("expense.manage");
+
+/**
+ * 볼 수 있는 회차: expense_rounds 줄의 조건. 참여한 회차는 그 회차의 지금 담당자와,
+ * 담당을 넘겨준 사람이다(넘긴 기록의 from).
+ */
+export function visibleRounds(actor: Actor): SQL {
+  if (actor.caps.has("expense.view_all") || actor.caps.has("expense.manage")) return sql`true`;
+  return sql`(exists (select 1 from ${expenses}
+      where ${expenses.id} = ${expenseRounds.expenseId} and ${expenses.authorId} = ${actor.id})
+    or exists (select 1 from ${approvalSteps}
+      where ${approvalSteps.expenseId} = ${expenseRounds.expenseId}
+        and ${approvalSteps.round} = ${expenseRounds.round}
+        and (${approvalSteps.actorId} = ${actor.id}
+          or exists (select 1 from ${approvalEvents}
+            where ${approvalEvents.stepId} = ${approvalSteps.id}
+              and ${approvalEvents.fromActorId} = ${actor.id}))))`;
+}
+
+/** 지출결의를 볼 수 있는가. 한 번도 안 낸 초안은 작성자와 expense.manage 만 본다. */
 export function visibleTo(actor: Actor): SQL | undefined {
-  if (actor.caps.has("expense.view_all") || actor.caps.has("expense.manage")) return undefined;
+  if (actor.caps.has("expense.manage")) return undefined;
   return or(
     eq(expenses.authorId, actor.id),
-    sql`exists (select 1 from ${approvalSteps}
-      where ${approvalSteps.expenseId} = ${expenses.id} and ${approvalSteps.actorId} = ${actor.id})`,
+    sql`exists (select 1 from ${expenseRounds}
+      where ${expenseRounds.expenseId} = ${expenses.id} and ${visibleRounds(actor)})`,
   );
 }
 

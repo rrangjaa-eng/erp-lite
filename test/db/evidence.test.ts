@@ -181,11 +181,12 @@ describe("내려받기", () => {
     const e = await make();
     await attach(e);
     const [row] = await t.db.select().from(evidenceFiles);
-    for (const actor of [u.member, u.officer, u.admin]) {
+    for (const actor of [u.member, u.admin]) {
       const got = await readEvidence(t.db, actor, row!.id);
       expect(Buffer.from(got.bytes).equals(Buffer.from(pdf))).toBe(true);
     }
-    for (const actor of [u.other, u.lead]) {
+    // 아직 안 낸 초안이라 view_all 에게도 안 보인다.
+    for (const actor of [u.other, u.lead, u.officer]) {
       await expect(readEvidence(t.db, actor, row!.id)).rejects.toMatchObject({
         code: "NOT_FOUND",
       });

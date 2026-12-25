@@ -237,7 +237,9 @@ describe("서버가 막는 것", () => {
     await expect(e.run(u.other, "submit")).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await t.db.transaction((tx) => listExpenses(tx, u.other))).toEqual([]);
     expect(await t.db.transaction((tx) => listExpenses(tx, u.member))).toHaveLength(1);
-    expect(await t.db.transaction((tx) => listExpenses(tx, u.officer))).toHaveLength(1);
+    // 한 번도 안 낸 초안은 view_all 에게도 안 보인다(지출 §4-4).
+    expect(await t.db.transaction((tx) => listExpenses(tx, u.officer))).toEqual([]);
+    expect(await t.db.transaction((tx) => listExpenses(tx, u.admin))).toHaveLength(1);
   });
 
   it("결재 전 팀장은 못 보고, 팀장이 바뀌면 박힌 사람은 자격을 잃는다", async () => {

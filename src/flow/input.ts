@@ -46,6 +46,8 @@ export const payManyInput = z.object({
   payDate: z.iso.date(),
 });
 export const expenseRefInput = z.object({ expenseId: id });
+/** round 를 안 주면 지금 볼 것(고치는 작성자는 지금 내용). */
+export const revealAccountInput = expenseRefInput.extend({ round: id.optional() });
 export const fileRefInput = z.object({ id });
 export const detachInput = refInput.extend({ fileId: id });
 

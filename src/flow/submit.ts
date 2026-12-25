@@ -38,8 +38,21 @@ export async function assertChoosable(
   return category.name;
 }
 
-/** 지금 내용에서 회차에 복사할 칸. */
-const contentOf = (e: Expense) => ({
+type ContentKey =
+  | "title"
+  | "payeeName"
+  | "payeeBank"
+  | "payeeAccountNo"
+  | "payeeAccountHolder"
+  | "supplyKrw"
+  | "taxKindId"
+  | "categoryId"
+  | "recipientCount"
+  | "evidenceDate"
+  | "vatDeductibility";
+
+/** 내용 칸. 낼 때 회차에 복사하고, 지금 내용을 못 보는 사람에게는 회차의 것으로 덮는다. */
+export const contentOf = (e: Pick<Expense, ContentKey>) => ({
   title: e.title,
   payeeName: e.payeeName,
   payeeBank: e.payeeBank,

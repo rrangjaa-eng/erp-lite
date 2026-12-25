@@ -85,8 +85,8 @@ export const payManyAction = request(input.payManyInput, payMany);
 export const cancelPaymentAction = step("cancel_payment", input.cancelPaymentInput, ({ reason }) => ({
   reason,
 }));
-export const revealAccountAction = action(input.expenseRefInput, (tx, actor, _clock, data) =>
-  revealAccount(tx, actor, data.expenseId),
+export const revealAccountAction = action(input.revealAccountInput, (tx, actor, _clock, data) =>
+  revealAccount(tx, actor, data.expenseId, data.round),
 );
 // 파일 검증은 attachEvidence 가 한다.
 export const attachEvidenceAction = request(z.unknown(), attachEvidence);

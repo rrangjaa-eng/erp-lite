@@ -18,7 +18,14 @@ import { AppError } from "./errors";
 import { assertPayDate, type expenseInput } from "./input";
 import { lockQualifications } from "./lock";
 import { approvalState, lookup, type Action } from "./machine";
-import { can, visibleTo, type Actor, type Facts } from "./permissions";
+import {
+  can,
+  seesCurrent,
+  visibleRounds,
+  visibleTo,
+  type Actor,
+  type Facts,
+} from "./permissions";
 import { receiverQualified, stepQualified } from "./qualify";
 import { stepRound } from "./rounds";
 import { assertChoosable, prepareSubmit } from "./submit";
@@ -138,7 +145,16 @@ export async function loadExpense(tx: Tx, who: Actor, expenseId: number) {
     ...allowed!,
   };
   const round = rounds.find((r) => r.round === expense.round);
-  return { actor, expense, round, rounds, steps, events, roundSteps, state, facts };
+  const seen = await tx
+    .select({ round: expenseRounds.round })
+    .from(expenseRounds)
+    .where(and(eq(expenseRounds.expenseId, expenseId), visibleRounds(actor)))
+    .orderBy(asc(expenseRounds.round));
+  const view = {
+    current: seesCurrent(actor, expense.authorId),
+    rounds: seen.map((r) => r.round),
+  };
+  return { actor, expense, round, rounds, steps, events, roundSteps, state, facts, view };
 }
 
 /** 파일 줄을 지우고 저장 키를 돌려준다. 저장물은 커밋 뒤에 지운다(evidence.ts 의 commit). */
