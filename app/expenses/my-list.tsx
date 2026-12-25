@@ -8,7 +8,11 @@ import { Steps } from "./steps";
 import { shortDate, statusText } from "./view";
 
 /** 금액을 누르면 낼 때 저장한 계산식이 보인다. */
-function Amount({ item }: { item: MyExpense }) {
+export function Amount({
+  item,
+}: {
+  item: Pick<MyExpense, "payable" | "supplyKrw" | "formula">;
+}) {
   const [open, setOpen] = useState(false);
   if (item.payable === null) {
     return <span className="amount">{wonText(item.supplyKrw)}</span>;

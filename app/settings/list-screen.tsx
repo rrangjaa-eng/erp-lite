@@ -187,7 +187,7 @@ export function RowList<T, K extends string | number>(props: ListProps<T, K>) {
 /** 저장·되돌리기 알림. */
 export function useToast() {
   const router = useRouter();
-  const [toast, setToast] = useState<{ text: string; eventId?: number } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
 
   useEffect(() => {
     if (!toast) return;
@@ -196,7 +196,6 @@ export function useToast() {
   }, [toast]);
 
   const undo = async (eventId: number) => {
-    setToast(null);
     const done = await undoAdmin({ eventId });
     if (!done.ok) setToast({ text: errorText(done.code, done.field) });
     else {
@@ -207,10 +206,15 @@ export function useToast() {
 
   return {
     say: (text: string) => setToast({ text }),
+    /** 알림과 함께 되돌리기를 내놓는다. */
+    offer: (text: string, undo: () => void) => setToast({ text, undo }),
     /** 저장 결과를 알리고 화면을 새로 읽는다. */
     saved(result: Saved, text = "저장했어요") {
       if (result.status === "requested") setToast({ text: "승인 요청을 보냈어요" });
-      if (result.status === "saved") setToast({ text, eventId: result.eventId });
+      if (result.status === "saved") {
+        const { eventId } = result;
+        setToast({ text, undo: () => void undo(eventId) });
+      }
       router.refresh();
     },
     node: (
@@ -218,8 +222,14 @@ export function useToast() {
         {toast && (
           <div className="toast">
             <span>{toast.text}</span>
-            {toast.eventId !== undefined && (
-              <button type="button" onClick={() => undo(toast.eventId!)}>
+            {toast.undo && (
+              <button
+                type="button"
+                onClick={() => {
+                  setToast(null);
+                  toast.undo!();
+                }}
+              >
                 되돌리기
               </button>
             )}

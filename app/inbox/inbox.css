@@ -1,0 +1,279 @@
+/* 결재함: 위에 촘촘한 목록, 아래 상세. 폰은 카드 목록 + 화면을 덮는 시트(settings.css). */
+.inbox {
+  display: contents;
+}
+
+.inbox .col-who,
+.inbox .col-explain {
+  display: none;
+}
+
+.inbox .panel h2 {
+  font-size: var(--fs-xl);
+}
+
+.facts,
+.trail {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.facts > .amount {
+  justify-self: start;
+  padding: 0;
+  font-size: var(--fs-amount);
+}
+
+.facts dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-3);
+  font-size: var(--fs-md);
+}
+
+.facts dt {
+  color: var(--text-muted);
+}
+
+.evidence,
+.round ol {
+  list-style: none;
+}
+
+.evidence {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--sp-4);
+  font-size: var(--fs-md);
+}
+
+.round h3 {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.round li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--sp-3);
+  padding: var(--sp-1) 0;
+  border-bottom: 1px solid var(--line-faint);
+  font-size: var(--fs-md);
+}
+
+.round li p {
+  width: 100%;
+}
+
+.decide .field {
+  width: 100%;
+}
+
+.decide textarea {
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  font: inherit;
+  resize: vertical;
+}
+
+.decide select {
+  height: var(--control-h);
+}
+
+/* 반려는 빨강. */
+.btn.danger {
+  border-color: var(--danger-line);
+  color: var(--danger);
+}
+
+.stamp-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--stamp);
+  border-radius: var(--radius-pill);
+  color: var(--stamp);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-heavy);
+  transform: rotate(-10deg);
+}
+
+/* 표 안과 카드의 도장은 작게, 이름 없이. */
+.inbox .col-steps .steps {
+  flex-wrap: nowrap;
+}
+
+.inbox .col-steps .step {
+  width: 26px;
+}
+
+.inbox .col-steps .step + .step {
+  margin-left: var(--sp-1);
+}
+
+.inbox .col-steps .step::before,
+.inbox .col-steps .step.pay,
+.inbox .col-steps .who {
+  display: none;
+}
+
+.inbox .col-steps .seal {
+  width: 24px;
+  height: 24px;
+  border-width: 1.5px;
+}
+
+@media (min-width: 641px) {
+  /* 긴 글은 자르지 않고 줄을 바꾼다. */
+  .inbox .list td {
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .inbox th.col-name {
+    width: 24%;
+  }
+
+  .inbox th.col-steps {
+    width: 100px;
+  }
+
+  .inbox th.col-money,
+  .inbox td.col-money {
+    text-align: right;
+  }
+
+  .inbox td.col-money {
+    font-weight: var(--fw-heavy);
+  }
+
+  .inbox th.col-date {
+    width: 72px;
+  }
+
+  .inbox .detail {
+    border-top: 1px solid var(--line);
+  }
+
+  .inbox .panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-areas:
+      "head head"
+      "body act";
+    align-items: start;
+    column-gap: var(--sp-5);
+  }
+
+  .inbox .panel-head {
+    grid-area: head;
+  }
+
+  .inbox .panel-body {
+    display: grid;
+    grid-area: body;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-5);
+  }
+
+  .decide {
+    display: grid;
+    grid-area: act;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 900px) {
+  .inbox .col-payee,
+  .inbox .col-tax,
+  .inbox .col-date {
+    display: none;
+  }
+
+  .inbox th.col-name {
+    width: 34%;
+  }
+
+  .inbox .panel {
+    grid-template-columns: minmax(0, 1fr) 220px;
+  }
+
+  .inbox .panel-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .inbox .list tbody tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "who who"
+      "name money"
+      "explain explain"
+      "steps steps";
+  }
+
+  .inbox .col-author,
+  .inbox .col-payee,
+  .inbox .col-tax,
+  .inbox .col-date {
+    display: none;
+  }
+
+  .inbox .col-who {
+    display: block;
+    grid-area: who;
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+  }
+
+  .inbox .col-money {
+    grid-area: money;
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-heavy);
+  }
+
+  .inbox .col-explain {
+    display: block;
+    grid-area: explain;
+    font-size: var(--fs-md);
+  }
+
+  .inbox .col-steps {
+    grid-area: steps;
+    justify-self: end;
+  }
+
+  .inbox .list .row-name {
+    min-height: var(--control-h-touch);
+    white-space: normal;
+    text-align: left;
+  }
+
+  .inbox .panel-body {
+    display: grid;
+    align-content: start;
+    gap: var(--sp-5);
+  }
+
+  .decide .btn,
+  .decide select,
+  .decide .link {
+    min-height: var(--control-h-touch);
+  }
+
+  .decide .link {
+    justify-content: center;
+  }
+
+  .decide .btn-primary {
+    order: 1;
+  }
+}
