@@ -1,4 +1,19 @@
--- 스키마 선언으로 못 적는 보호 장치(트리거). 0000_init 을 다시 만들면 이 파일도 다시 만든다.
+-- 스키마 선언으로 못 적는 보호 장치(함수·트리거). 0000_init 을 다시 만들면 이 파일도 다시 만든다.
+-- 「활성 사용자의 역할 능력 합집합」. 능력 판정의 정의는 여기 하나다(앱도 이 함수를 부른다).
+CREATE FUNCTION user_capabilities(integer) RETURNS TABLE (capability capability)
+LANGUAGE sql STABLE AS $$
+  SELECT rc.capability FROM user_roles ur
+    JOIN role_capabilities rc ON rc.role_id = ur.role_id
+    JOIN users u ON u.id = ur.user_id
+    WHERE u.id = $1 AND u.active
+$$;
+--> statement-breakpoint
+-- 끝난 승인 단계: 그 단계의 마지막 기록이 승인이다(취소한 승인은 끝난 것이 아니다). 정의는 여기 하나다.
+CREATE FUNCTION approval_step_completed(integer) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT coalesce((SELECT kind = 'approved' FROM approval_events
+    WHERE step_id = $1 ORDER BY id DESC LIMIT 1), false)
+$$;
+--> statement-breakpoint
 CREATE FUNCTION deny_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
@@ -78,6 +93,10 @@ BEGIN
       WHERE s.id = NEW.step_id AND s.actor_id = NEW.actor_id) THEN
     RAISE EXCEPTION 'only the step actor can decide';
   END IF;
+  IF NEW.kind = 'approved'
+      AND EXISTS (SELECT 1 FROM approval_steps s WHERE s.id = NEW.step_id AND s.is_pay) THEN
+    RAISE EXCEPTION 'pay step cannot be approved';
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -92,9 +111,13 @@ BEGIN
         AND s.actor_id = NEW.paid_by) THEN
     RAISE EXCEPTION 'paid_by is not the pay step actor';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM approval_events v JOIN approval_steps s ON s.id = v.step_id
-      WHERE s.expense_id = NEW.expense_id AND s.round = NEW.round AND v.kind = 'approved') THEN
-    RAISE EXCEPTION 'the round has no approved event';
+  IF NOT EXISTS (SELECT 1 FROM user_capabilities(NEW.paid_by) c WHERE c.capability = 'pay') THEN
+    RAISE EXCEPTION 'paid_by cannot pay';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM approval_steps s
+      WHERE s.expense_id = NEW.expense_id AND s.round = NEW.round AND NOT s.is_pay
+        AND approval_step_completed(s.id)) THEN
+    RAISE EXCEPTION 'the round has no approved step';
   END IF;
   IF EXISTS (SELECT 1 FROM expenses e
       JOIN expense_rounds r ON r.expense_id = e.id AND r.round = NEW.round

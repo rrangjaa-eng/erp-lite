@@ -1,21 +1,14 @@
 import { and, asc, eq, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../../db/client";
-import { roleCapabilities, userRoles, users } from "../../db/schema";
+import { users } from "../../db/schema";
 import type { Capability } from "./capabilities";
 import { AppError } from "./errors";
 
 export type Actor = { id: number; caps: ReadonlySet<Capability> };
 
-/**
- * 「활성 사용자의 역할 능력 합집합」 하위 질의. 능력 판정의 정의는 여기 하나다.
- * 별칭(cap_*)은 바깥 질의의 같은 표를 가리지 않으려고 붙인다.
- */
+/** 그 사람의 능력 하위 질의. 정의는 DB 함수 user_capabilities(0001_guards) 하나다. */
 export function capsOfSql(userId: SQL | number): SQL {
-  return sql`select cap_rc.capability
-    from ${userRoles} cap_ur
-    join ${roleCapabilities} cap_rc on cap_rc.role_id = cap_ur.role_id
-    join ${users} cap_u on cap_u.id = cap_ur.user_id
-    where cap_u.id = ${userId} and cap_u.active`;
+  return sql`select cap_held.capability from user_capabilities(${userId}) cap_held`;
 }
 
 /** 활성이고 그 능력을 가졌는가. */

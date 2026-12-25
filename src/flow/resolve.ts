@@ -1,8 +1,7 @@
 /** 결재 순서를 사람으로 풀기(설정 §5-4·§7). 후보는 qualify 의 SQL 조각으로만 찾는다. */
-import { and, asc, eq, inArray, notExists, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, not, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "../../db/client";
 import {
-  approvalEvents,
   approvalSteps,
   expenseRounds,
   expenses,
@@ -176,10 +175,6 @@ async function selfKinds(tx: Tx, route: RouteDef, author: Author, selfHandling: 
 
 /** 진행 중 회차에서 아직 처리하지 않은 단계와, 지금 담당자가 처리할 수 있는지. */
 export function pendingSteps(tx: Tx, where?: SQL) {
-  const approved = tx
-    .select({ one: sql`1` })
-    .from(approvalEvents)
-    .where(and(eq(approvalEvents.stepId, approvalSteps.id), eq(approvalEvents.kind, "approved")));
   return tx
     .select({
       stepId: approvalSteps.id,
@@ -203,7 +198,7 @@ export function pendingSteps(tx: Tx, where?: SQL) {
       and(
         inArray(expenses.status, [...IN_FLIGHT]),
         eq(approvalSteps.round, expenses.round),
-        notExists(approved),
+        not(sql`approval_step_completed(${approvalSteps.id})`),
         where,
       ),
     )
