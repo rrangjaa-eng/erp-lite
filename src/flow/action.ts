@@ -14,7 +14,7 @@ import { createExpense, transition, type TransitionInput } from "./transition";
 export type { Result } from "./errors";
 
 /** 서버 행동의 공통 순서: 입력 파싱 → 로그인 사용자 → fn. */
-function request<S extends z.ZodType, T>(
+export function request<S extends z.ZodType, T>(
   schema: S,
   fn: (db: Db, actor: Actor, clock: Clock, data: z.output<S>) => Promise<T>,
 ) {

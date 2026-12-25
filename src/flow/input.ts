@@ -82,3 +82,16 @@ export function assertPayDate(
     throw new AppError("INVALID_INPUT", "payDate");
   }
 }
+
+/** 설정 화면의 id. 화면이 숫자로 보내므로 글자는 받지 않는다. */
+const rowId = z.number().int().min(1).max(2_147_483_647);
+/** 「사람」 칸 전체. userId 가 없으면 새 사람이다. 이름 검사는 admin-apply 가 문구와 함께 한다. */
+export const personInput = z.object({
+  userId: rowId.optional(),
+  version: rowId.optional(),
+  name: z.string().max(200),
+  teamId: rowId,
+  active: z.boolean(),
+  roleIds: z.array(rowId).max(100),
+});
+export const undoInput = z.object({ eventId: rowId });
