@@ -2,12 +2,11 @@
 
 /** 대조: 고른 건의 합계와, 지급 전에 지급일 기준 예상액을 확인하는 칸. */
 import type { PayRow } from "../../src/flow/pay-screen";
-import type { PreviewItem } from "../../src/flow/pay";
 import { wonText } from "../../src/money/formula";
 import { sumWon } from "../../src/money/types";
 import { failText } from "../expenses/view";
+import type { Check } from "./preview-check";
 
-export type Check = { payDate: string; items: PreviewItem[] };
 
 /** 지금 지급할 수 있는 예상 줄. */
 export const ready = (check: Check) =>

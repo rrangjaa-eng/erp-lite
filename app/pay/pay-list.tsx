@@ -9,8 +9,9 @@ import { failText } from "../expenses/view";
 import { useSelection, useToast } from "../settings/list-screen";
 import { useAction } from "../use-action";
 import { PayDetail } from "./detail";
+import { checkFor, validCheck, type Check } from "./preview-check";
 import { Paid, Queue } from "./queue";
-import { Checked, ready, Sums, type Check } from "./tally";
+import { Checked, ready, Sums } from "./tally";
 
 export function PayList({ data }: { data: PayScreen }) {
   const { today, queue, paid } = data;
@@ -19,9 +20,12 @@ export function PayList({ data }: { data: PayScreen }) {
   const { busy, message, setMessage, run } = useAction();
   const [excluded, setExcluded] = useState<ReadonlySet<number>>(new Set());
   const [payDate, setPayDate] = useState(today);
-  const [check, setCheck] = useState<Check | null>(null);
+  const [answer, setCheck] = useState<Check | null>(null);
 
   const chosen = queue.filter((r) => !excluded.has(r.id));
+  const chosenIds = chosen.map((r) => r.id);
+  // 지금 고른 것·지급일에 대한 답만 보이고 확정된다.
+  const check = validCheck(answer, chosenIds, payDate);
   const current = selection.open
     ? (queue.find((r) => `q:${r.id}` === selection.selected) ??
       paid.find((r) => `p:${r.id}` === selection.selected))
@@ -53,7 +57,7 @@ export function PayList({ data }: { data: PayScreen }) {
     selection.setOpen(false);
     void run(
       () => previewPayment({ expenseIds, payDate }),
-      (done) => setCheck({ payDate, items: done.data }),
+      (done) => setCheck(checkFor(expenseIds, payDate, done.data)),
     );
   };
 
@@ -88,7 +92,7 @@ export function PayList({ data }: { data: PayScreen }) {
     : {
         label: `${chosen.length}건 지급 처리 · ${sum(chosen.map((r) => r.payable))}`,
         off: chosen.length === 0 || !payDate,
-        press: () => preview(chosen.map((r) => r.id)),
+        press: () => preview(chosenIds),
       };
   const why = !payDate ? "지급일을 골라 주세요." : chosen.length === 0 && "지급할 건을 골라 주세요.";
 
