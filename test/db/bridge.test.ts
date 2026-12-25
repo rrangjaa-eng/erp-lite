@@ -390,10 +390,10 @@ describe("DB 불변식", () => {
       paidBy,
     });
     await expect(t.db.insert(payments).values(row(ids.user("L")))).rejects.toMatchObject(
-      onInsert("approved"),
+      onInsert("cannot pay"),
     );
     await expect(t.db.insert(payments).values(row(ids.user("K")))).rejects.toMatchObject(
-      onInsert("pay step"),
+      onInsert("cannot pay"),
     );
   });
 });

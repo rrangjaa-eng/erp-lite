@@ -111,8 +111,12 @@ export async function loadExpense(tx: Tx, who: Actor, expenseId: number) {
   const may = (stepId: number | undefined, kind: (typeof approvalEvents.$inferInsert)["kind"]) =>
     sql`may_decide(${stepId ?? null}::int, ${actor.id}::int, ${kind})`;
   const [allowed] = await tx.execute<
-    Pick<Facts, "manages" | "mayReject" | "maySendBack" | "mayCancelApproval" | "mayCancelPayment">
+    Pick<
+      Facts,
+      "manages" | "mayPay" | "mayReject" | "maySendBack" | "mayCancelApproval" | "mayCancelPayment"
+    >
   >(sql`select
+    may_pay(${expenseId}::int, ${expense.round}::int, ${actor.id}::int) as "mayPay",
     manages_expense(${actor.id}::int, ${expenseId}::int) as "manages",
     ${may(state.current?.id, "rejected")} as "mayReject",
     ${may(state.payStep?.id, "sent_back")} as "maySendBack",

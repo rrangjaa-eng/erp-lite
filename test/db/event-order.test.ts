@@ -186,30 +186,30 @@ describe("두 접속이 직접 동시에 써도 뒤의 것은 앞의 것을 본�
     expect((await holders(e.id))[0]).toBe(u.lead.id);
   });
 
-  /** 승인 단계 하나만 끝난 상태. DB 지급 확인이 그 승인 하나에 기대게 된다. */
-  async function oneApproval() {
+  /** 승인이 모두 끝난 상태. last 는 마지막 승인 단계다. */
+  async function allApproved() {
     const e = await submitted();
-    await e.run(u.lead, "approve");
-    const [first] = await stepsOf(e.id);
-    return { e, first: first! };
+    await approveAll(t.db, e);
+    const last = (await stepsOf(e.id)).filter((s) => !s.isPay).at(-1)!;
+    return { e, last };
   }
   const pay = (expenseId: number) => (db: Writer) =>
     db.insert(payments).values(paymentBy(expenseId, u.officer.id));
 
   it("승인 취소가 먼저면 지급은 거부", async () => {
-    const { e, first } = await oneApproval();
+    const { e, last } = await allApproved();
     await race(
-      events(decision(first.id, u.lead.id, "cancelled")),
+      events(decision(last.id, last.actorId, "cancelled")),
       pay(e.id),
-      "no approved step",
+      "paid_by cannot pay",
     );
   });
 
   it("지급이 먼저면 승인 취소는 거부", async () => {
-    const { e, first } = await oneApproval();
+    const { e, last } = await allApproved();
     await race(
       pay(e.id),
-      events(decision(first.id, u.lead.id, "cancelled")),
+      events(decision(last.id, last.actorId, "cancelled")),
       "only the step actor",
     );
   });

@@ -18,6 +18,8 @@ export type Facts = {
   current: (Turn & { stepId: number }) | null;
   /** 승인이 끝난 회차의 지급 단계 */
   payStep: Turn | null;
+  /** may_pay: 이번 회차를 지금 지급할 수 있다 */
+  mayPay: boolean;
   approvedInRound: boolean;
   // 아래는 DB 트리거와 같은 SQL 함수의 답이다(0001_guards). TS 에서 다시 판정하지 않는다.
   /** manages_expense: 작성자 아닌 expense.manage */
@@ -35,7 +37,7 @@ const turn = (actor: Actor, step: Turn | null): ErrorCode | null => {
   return step.qualified ? null : "STEP_NOT_QUALIFIED";
 };
 
-/** may_decide 가 거짓일 때의 이유. 담당자인데 자격을 잃은 것만 따로 알려 준다. */
+/** may_decide·may_pay 가 거짓일 때의 이유. 담당자인데 자격을 잃은 것만 따로 알려 준다. */
 const refusal = (actor: Actor, step: Turn | null): ErrorCode => turn(actor, step) ?? "FORBIDDEN";
 
 /** 할 수 없으면 이유 코드. 상태가 맞는지는 전환 표(machine.ts)가 먼저 본다. */
@@ -70,7 +72,7 @@ export function can(actor: Actor, action: Action | "view_account", f: Facts): Er
     case "reassign":
       return only(f.manages && f.current !== null);
     case "pay":
-      return turn(actor, f.payStep);
+      return f.mayPay ? null : refusal(actor, f.payStep);
     case "cancel_approval":
       // 지급까지 갔던 회차는 결재를 거꾸로 풀지 않고 send_back 으로 새 회차를 연다.
       return only(f.mayCancelApproval);
@@ -96,19 +98,18 @@ export function visibleTo(actor: Actor): SQL | undefined {
 const [SUBMITTED, APPROVED] = IN_FLIGHT;
 
 /**
- * 지금 내 차례이고 지금도 처리할 수 있는 건. 차례는 expenses.current_seq 한 칸이고,
- * 결재함·지급 대상이 can() 의 "approve"·"pay" 와 같은 규칙을 쓴다.
+ * 결재함: 지금 내 차례이고 지금도 처리할 수 있는 건. 차례는 expenses.current_seq 한 칸이고,
+ * can() 의 "approve" 와 같은 규칙을 쓴다.
  */
-export const currentTurn = (actor: Actor, kind: "approve" | "pay"): SQL =>
-  sql`${eq(expenses.status, kind === "pay" ? APPROVED : SUBMITTED)} and exists (
+export const inboxFor = (actor: Actor): SQL =>
+  sql`${eq(expenses.status, SUBMITTED)} and exists (
     select 1 from ${approvalSteps}
     join ${expenseRounds} on ${stepRound}
     where ${approvalSteps.expenseId} = ${expenses.id} and ${approvalSteps.round} = ${expenses.round}
       and ${approvalSteps.seq} = ${expenses.currentSeq} and ${approvalSteps.actorId} = ${actor.id}
       and ${stepQualified(approvalSteps, expenseRounds, expenses, actor.id)})`;
 
-/** 결재함: 지금 내 차례인 것. */
-export const inboxFor = (actor: Actor) => currentTurn(actor, "approve");
-
-/** 지급 대상: 승인됐고 내가 지급할 수 있는 것. */
-export const payQueueFor = (actor: Actor) => currentTurn(actor, "pay");
+/** 지급 대상: 승인됐고 내가 지급할 수 있는 것. can() 의 "pay" 와 같은 SQL 함수. */
+export const payQueueFor = (actor: Actor): SQL =>
+  sql`${eq(expenses.status, APPROVED)}
+    and may_pay(${expenses.id}, ${expenses.round}, ${actor.id}::int)`;

@@ -52,8 +52,9 @@ describe("DB 가 지키는 것", () => {
   });
 
   it("지급 취소 세 칸은 함께", async () => {
+    await t.db.insert(payments).values(payment());
     await violates(
-      t.db.insert(payments).values({ ...payment(), cancelReason: "x" }),
+      t.db.update(payments).set({ cancelReason: "x" }),
       "payments_cancel_all_or_none",
     );
   });

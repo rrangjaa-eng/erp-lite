@@ -1,10 +1,11 @@
 /** 지급·승인의 지키는 선: 취소한 승인, DB 지급 불변식, 지급 확정일, 관리자 쓰기와의 경합. */
 import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { approvalEvents, approvalSteps, payments, settings, userRoles } from "../../db/schema";
+import { approvalEvents, approvalSteps, expenses, payments, settings, userRoles } from "../../db/schema";
 import { runAdminChange } from "../../src/flow/admin";
 import { loadActor } from "../../src/flow/access";
 import { stuckSteps } from "../../src/flow/blocked";
+import { getExpense, payQueue } from "../../src/flow/queries";
 import { eligibleStepsOf } from "../../src/flow/resolve";
 import { transition } from "../../src/flow/transition";
 import { deactivate, dropCapability, setSelfHandling, unassign } from "../helpers/admin";
@@ -61,7 +62,10 @@ describe("취소한 승인은 끝난 단계가 아니다", () => {
 });
 
 describe("DB 지급 불변식", () => {
-  const pay = (expenseId: number) =>
+  const pay = (
+    expenseId: number,
+    more: Partial<typeof payments.$inferInsert> = {},
+  ) =>
     t.db.insert(payments).values({
       expenseId,
       round: 1,
@@ -74,6 +78,7 @@ describe("DB 지급 불변식", () => {
       payDate: TODAY,
       paidAt: clock.now(),
       paidBy: u.officer.id,
+      ...more,
     });
   const refused = (query: PromiseLike<unknown>, message: string) =>
     expect(query).rejects.toMatchObject({ cause: { message: expect.stringContaining(message) } });
@@ -158,7 +163,60 @@ describe("DB 지급 불변식", () => {
     const [first] = await stepsOf(e.id);
     await decide(first!.id, first!.actorId, "approved");
     await decide(first!.id, first!.actorId, "cancelled");
-    await refused(pay(e.id), "no approved step");
+    await refused(pay(e.id), "paid_by cannot pay");
+  });
+
+  /** 두 승인 단계 중 앞 단계만 끝났는데 상태 칸만 approved 인 건. */
+  async function halfApproved() {
+    const e = await submitted();
+    await e.run(u.lead, "approve");
+    await t.db.update(expenses).set({ status: "approved", currentSeq: 3 });
+    return e;
+  }
+
+  it("승인 단계가 하나라도 남으면 지급할 수 없다", async () => {
+    const e = await submitted();
+    await e.run(u.lead, "approve");
+    await refused(pay(e.id), "paid_by cannot pay");
+    await t.db.update(expenses).set({ status: "approved", currentSeq: 3 });
+    await refused(pay(e.id), "paid_by cannot pay");
+  });
+
+  it("앱의 지급 대상·버튼·지급도 같은 정의를 본다", async () => {
+    const e = await halfApproved();
+    const queue = await t.db.transaction((tx) => payQueue(tx, u.officer));
+    expect(queue.items).toEqual([]);
+    const detail = await t.db.transaction((tx) => getExpense(tx, u.officer, e.id));
+    expect(detail.actions).not.toContain("pay");
+    await expect(
+      t.db.transaction((tx) =>
+        transition(tx, e.id, "pay", u.officer, clock, { version: e.version, payDate: TODAY }),
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await t.db.select().from(payments)).toEqual([]);
+  });
+
+  it("돌려보낸 건은 지급할 수 없다", async () => {
+    const e = await approved();
+    await e.run(u.officer, "send_back", { reason: "계좌" });
+    await refused(pay(e.id), "paid_by cannot pay");
+  });
+
+  it("지난 회차로는 지급할 수 없다", async () => {
+    const e = await approved();
+    await e.run(u.officer, "send_back", { reason: "계좌" });
+    await e.run(u.member, "submit");
+    await approveAll(t.db, e);
+    await refused(pay(e.id), "paid_by cannot pay");
+    await pay(e.id, { round: 2 });
+  });
+
+  it("새 지급 줄은 취소 칸을 채워 넣을 수 없다", async () => {
+    const e = await approved();
+    const cancel = { cancelledAt: clock.now(), cancelledBy: u.other.id, cancelReason: "x" };
+    for (const more of [cancel, { cancelReason: "x" }]) {
+      await refused(pay(e.id, more), "a new payment starts uncancelled");
+    }
   });
 });
 

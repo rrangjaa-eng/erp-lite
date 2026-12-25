@@ -298,24 +298,29 @@ $$;
 CREATE TRIGGER approval_events_reassign AFTER INSERT ON approval_events
   FOR EACH ROW WHEN (NEW.kind = 'reassign') EXECUTE FUNCTION apply_reassign();
 --> statement-breakpoint
+-- 그 사람이 지금 그 회차를 지급할 수 있는가. 앱(지급 대상 목록·can)과 지급 트리거가 이 함수만 쓴다.
+-- 이번 회차의 승인 단계가 모두 끝났고(취소한 승인은 아니다), 지급 단계의 담당자이며 지금도 자격이 있어야 한다.
+-- 상태: 앱은 approved 에서 확인한 뒤, 같은 트랜잭션에서 paid 로 고치고 지급 줄을 넣는다(D-041 잠금 순서).
+CREATE FUNCTION may_pay(p_expense integer, p_round integer, p_user integer)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM expenses e
+    JOIN approval_steps s ON s.expense_id = e.id AND s.round = e.round AND s.is_pay
+    WHERE e.id = p_expense AND e.round = p_round AND e.status IN ('approved', 'paid')
+      AND s.actor_id = p_user AND step_qualified(s.id, p_user))
+    AND NOT EXISTS (SELECT 1 FROM approval_steps s
+      WHERE s.expense_id = p_expense AND s.round = p_round AND NOT s.is_pay
+        AND NOT approval_step_completed(s.id))
+$$;
+--> statement-breakpoint
+-- 지급 줄은 취소되지 않은 채로만 들어간다. 취소는 아래 UPDATE 길(payments_cancel_only)뿐이다.
 CREATE FUNCTION check_payment() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM lock_expense_records(NEW.expense_id);
-  IF NOT EXISTS (SELECT 1 FROM approval_steps s
-      WHERE s.expense_id = NEW.expense_id AND s.round = NEW.round AND s.is_pay
-        AND s.actor_id = NEW.paid_by) THEN
-    RAISE EXCEPTION 'paid_by is not the pay step actor';
+  IF num_nonnulls(NEW.cancelled_at, NEW.cancelled_by, NEW.cancel_reason) > 0 THEN
+    RAISE EXCEPTION 'a new payment starts uncancelled';
   END IF;
-  -- 지급 자격은 앱과 같은 함수: pay, 작성자 본인이면 본인 처리 조건까지.
-  IF NOT EXISTS (SELECT 1 FROM approval_steps s
-      WHERE s.expense_id = NEW.expense_id AND s.round = NEW.round AND s.is_pay
-        AND step_qualified(s.id, NEW.paid_by)) THEN
-    RAISE EXCEPTION 'paid_by cannot pay';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM approval_steps s
-      WHERE s.expense_id = NEW.expense_id AND s.round = NEW.round AND NOT s.is_pay
-        AND approval_step_completed(s.id)) THEN
-    RAISE EXCEPTION 'the round has no approved step';
+  IF NOT may_pay(NEW.expense_id, NEW.round, NEW.paid_by) THEN
+    RAISE EXCEPTION 'paid_by cannot pay this round';
   END IF;
   RETURN NEW;
 END;
