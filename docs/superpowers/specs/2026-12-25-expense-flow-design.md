@@ -101,7 +101,7 @@
 - expense_round_files: 제출 때 `in_next_round`인 파일을 그 회차로 복사. 트리거로 UPDATE·DELETE 거부.
 
 ### 3-6. DB가 직접 지키는 것 (코드만 믿지 않음, 옛 N3)
-상태 enum · 금액 범위(건별) · 결재 순서 기본 최대 1개(부분 unique)·우선순위 겹침 없음, 최소 1개는 저장 때 `validateRoutes`(설정 설계 §5-1) · 상태와 칸의 짝(`current_seq`는 submitted·approved에서만, round>0 ⇔ doc_no 있음) · 취소 세 칸 함께 · 취소 안 된 지급 1건 · 팀장 1명(`teams.lead_user_id` 칸 하나라 저절로) · 모든 FK · **approval_events·expense_rounds·expense_round_files·admin_events는 UPDATE·DELETE 거부 트리거** · **자기 결재 불변식 트리거**(작성자 아닌 승인 단계 ≥1·모든 승인 단계와 승인 기록 actor ≠ 작성자·승인 기록 actor = 단계 actor·paid_by = 지급 단계 actor이고 지금 `pay` 보유·paid_by ≠ 작성자·그 회차 작성자 아닌 승인 기록 ≥1, 설정 설계 §7) · `tax_kinds.method` UPDATE 거부(설정 설계 §9) · payments는 취소 칸 말고는 UPDATE 거부 · **approval_steps는 직접 UPDATE를 모두 거부하고, actor_id는 `reassign` 이벤트를 INSERT할 때 그 INSERT 트리거만 바꾼다**(옛 이벤트를 다시 써서 기록 없이 바꾸는 길이 없음, Codex r2 N1, §4-5).
+상태 enum · 금액 범위(건별) · 결재 순서 기본 최대 1개(부분 unique)·우선순위 겹침 없음, 최소 1개는 저장 때 `validateRoutes`(설정 설계 §5-1) · 상태와 칸의 짝(`current_seq`는 submitted·approved에서만, round>0 ⇔ doc_no 있음) · 취소 세 칸 함께 · 취소 안 된 지급 1건 · 팀장 1명(`teams.lead_user_id` 칸 하나라 저절로) · 모든 FK · **approval_events·expense_rounds·expense_round_files·admin_events는 UPDATE·DELETE 거부 트리거** · **자기 결재 불변식 트리거**(설정 설계 §7의 DB 불변식이 정본: 승인 단계 ≥1 · actor = 작성자인 단계는 그 회차 `self_handling` 참일 때만(제출 때 source `self`, 뒤에는 §5-5 「작성자 본인이 담당」 조건의 reassign) · 승인 기록 actor = 단계 actor · paid_by = 지급 단계 actor이고 지금 `pay` 보유 · paid_by ≠ 작성자 또는 지급 단계 actor = 작성자(본인 처리) · 그 회차 승인 기록 ≥1. 꺼진 회사의 회차는 `self_handling` 거짓이라 앞 판과 같은 보장) · `tax_kinds.method` UPDATE 거부(설정 설계 §9) · payments는 취소 칸 말고는 UPDATE 거부 · **approval_steps는 직접 UPDATE를 모두 거부하고, actor_id는 `reassign` 이벤트를 INSERT할 때 그 INSERT 트리거만 바꾼다**(옛 이벤트를 다시 써서 기록 없이 바꾸는 길이 없음, Codex r2 N1, §4-5).
 
 버린 것: 「지운 행 숨기기(휴지통)」 — 지울 수 있는 것은 한 번도 안 낸 초안과 한 번도 안 올라간 파일뿐이라 필요 없다. 「미리보기는 submitted·approved에서만」 CHECK — 미리보기가 제출본으로 옮겨 필요 없다.
 
@@ -121,7 +121,7 @@
 | submitted | reject | rejected | 지금 차례, 또는 `expense.manage` 보유자(넘겨받을 사람이 없을 때 막힘을 푸는 길, Codex r2 B8), 사유 필수 | — |
 | submitted·approved | cancel_approval | submitted(그 단계로) | 바로 앞 승인을 한 사람, 다음 단계가 이번 회차에 아무것도 안 했을 때(approved면 이번 회차 지급 줄이 취소된 것까지 포함해 하나도 없을 때) | — |
 | **approved** | **send_back** | **rejected** | **지금 차례(지급 단계) 또는 `expense.manage` 보유자, 사유 필수**. 회차 닫힘 → 작성자가 고쳐 다음 회차로 제출 [정함, 사용자 카드 12/25 03:48 KST] | — |
-| approved | pay | paid | 지금 차례(지급 단계) + 지금 활성·`pay`·작성자 아님, 예상값이 모두 맞고 **적용 세율 기준일(증빙일·지급일)이 모두 오늘 이하**일 때만(§5-2) | cancel_payment |
+| approved | pay | paid | 지금 차례(지급 단계) + `stepQualified`(지금 활성·`pay`·작성자 아님, 또는 본인 처리 단계면 설정 설계 §5-5 「작성자 본인이 담당」 줄), 예상값이 모두 맞고 **적용 세율 기준일(증빙일·지급일)이 모두 오늘 이하**일 때만(§5-2) | cancel_payment |
 | paid | cancel_payment | approved | 그 지급을 한 사람(지금 활성·`pay`) 또는 작성자 아닌 `expense.manage` 보유자, 사유 필수. 작성자는 본인 지급한 건(지급 단계 actor = 작성자)만 | — |
 | submitted·approved | **reassign** | 그대로 | **`expense.manage` 보유자**(§4-5) | 다시 reassign |
 
