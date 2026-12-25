@@ -73,7 +73,7 @@ for (const width of WIDTHS) {
     await atWidth(page, width);
     await openScreen(page, baseURL!, "/expenses", "내 지출결의");
     const tabs = page.locator(width <= 640 ? ".tab-bar" : ".top-menu");
-    await expect(tabs.getByRole("link")).toHaveText(["지출결의", "설정"]);
+    await expect(tabs.getByRole("link")).toHaveText(["지출결의", "결재함", "설정"]);
     await expect(page.locator(width <= 640 ? ".top-menu" : ".tab-bar")).toBeHidden();
     await expectClean(page);
   });
