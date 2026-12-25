@@ -24,6 +24,12 @@ function measure(page: Page) {
       .filter((el) => el.scrollWidth > el.clientWidth)
       .map(name);
 
+    // 표의 줄은 상자가 아니다. 줄에 overflow 가 걸렸으면 다른 화면의 클래스 모양이 새어 든 것이고,
+    // 글꼴 그리기에 따라 1px 넘친다.
+    const boxedRows = all
+      .filter((el) => el.tagName === "TR" && getComputedStyle(el).overflowX !== "visible")
+      .map(name);
+
     const sheet = document.querySelector(".detail.open");
     const inSheet = sheet && getComputedStyle(sheet).position === "fixed";
     const controls = [...(inSheet ? sheet : document).querySelectorAll("input,select,button,a")];
@@ -55,6 +61,7 @@ function measure(page: Page) {
     return {
       overflow,
       clipped,
+      boxedRows,
       covered,
       linkLook,
       primary: buttons.filter((el) => el.classList.contains("btn-primary")).map(name),
@@ -66,7 +73,7 @@ function measure(page: Page) {
 /** 넘침·잘림·가림이 없고 주 버튼은 하나. 노랑 버튼은 주 버튼뿐이다. */
 export async function expectClean(page: Page) {
   const found = await measure(page);
-  expect(found).toMatchObject({ overflow: [], clipped: [], covered: [], linkLook: [] });
+  expect(found).toMatchObject({ overflow: [], clipped: [], boxedRows: [], covered: [], linkLook: [] });
   expect(found.primary).toHaveLength(1);
   expect(found.yellow.filter((button) => !found.primary.includes(button))).toEqual([]);
   return found;

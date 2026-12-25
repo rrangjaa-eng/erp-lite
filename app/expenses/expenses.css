@@ -104,7 +104,7 @@
   width: 100%;
 }
 
-.group {
+.card-group {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -112,7 +112,7 @@
   margin-bottom: var(--sp-4);
 }
 
-.group ul,
+.card-group ul,
 .steps,
 .files {
   list-style: none;
@@ -545,7 +545,7 @@ button.amount:hover {
   }
 
   /* 진행 중 목록은 카드 하나씩, 도장은 상태 줄 옆에 작게. */
-  .group {
+  .card-group {
     overflow: visible;
     border: 0;
     box-shadow: none;

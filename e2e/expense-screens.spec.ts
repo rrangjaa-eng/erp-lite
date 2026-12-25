@@ -32,7 +32,7 @@ for (const width of WIDTHS) {
     await atWidth(page, width);
     await openScreen(page, baseURL!, "/expenses", "내 지출결의", STAFF);
     await expect(page.locator(".returned")).toContainText("영수증 사진이 흐려");
-    await expect(page.locator(".group .row")).toHaveCount(6);
+    await expect(page.locator(".card-group .row")).toHaveCount(6);
     await expectClean(page);
     // 메뉴가 하나뿐인 사람은 폰에 아래 탭이 없다(D-031).
     await expect(page.locator(".tab-bar")).toBeHidden();
@@ -100,8 +100,8 @@ test("임시 저장 → 이어 쓰기 → 제출. 1MB 가 넘는 증빙도 올�
   await expectClean(page);
   await page.getByRole("button", { name: "제출하기" }).click();
   await expect(page).toHaveURL(/\/expenses$/);
-  await expect(page.locator(".group .row")).toHaveCount(7);
-  await expect(page.locator(".group .row").first()).toContainText("팀장 최민아 확인 중");
+  await expect(page.locator(".card-group .row")).toHaveCount(7);
+  await expect(page.locator(".card-group .row").first()).toContainText("팀장 최민아 확인 중");
 
   // 돌려받은 건은 적은 값이 채워진 채 열리고 다시 낼 수 있다.
   await page.getByRole("link", { name: "고쳐서 다시 내기" }).click();

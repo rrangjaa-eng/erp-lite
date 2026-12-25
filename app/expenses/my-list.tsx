@@ -86,7 +86,7 @@ function Row({ item }: { item: MyExpense }) {
 function Group({ title, note, items }: { title: string; note?: string; items: MyExpense[] }) {
   if (items.length === 0) return null;
   return (
-    <section className="group">
+    <section className="card-group">
       <header className="group-head">
         <h2>{title}</h2>
         {note && <p>{note}</p>}
