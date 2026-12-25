@@ -132,3 +132,35 @@ describe("담당 넘기기 행동", () => {
     });
   });
 });
+
+describe("내기·돌려보내기 행동", () => {
+  const denied = { ok: false, code: "FORBIDDEN" };
+
+  /** 없는 건, 옛 version, 지금 version — 대상의 상태가 달라도 답이 같아야 한다. */
+  const targets = (expenseId: number) => [
+    { expenseId: 999_999, version: 1 },
+    { expenseId, version: 999 },
+    { expenseId, version: 1 },
+  ];
+
+  const draft = async () => {
+    const a = await load();
+    await a.devLoginAction({ userId: u.member.id });
+    const made = await a.createExpenseAction(sample);
+    if (!made.ok) throw new Error(made.code);
+    return { a, expenseId: made.data.id };
+  };
+
+  it("작성 능력이 없으면 내기는 대상이 무엇이든 FORBIDDEN", async () => {
+    const { a, expenseId } = await draft();
+    await t.sql`delete from role_capabilities where capability = 'expense.create'`;
+    for (const ref of targets(expenseId)) expect(await a.submitAction(ref)).toEqual(denied);
+  });
+
+  it("지급·지출 관리 권한이 없으면 돌려보내기는 대상이 무엇이든 FORBIDDEN", async () => {
+    const { a, expenseId } = await draft();
+    for (const ref of targets(expenseId)) {
+      expect(await a.sendBackAction({ ...ref, reason: "x" })).toEqual(denied);
+    }
+  });
+});

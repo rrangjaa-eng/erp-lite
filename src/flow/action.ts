@@ -126,13 +126,20 @@ export const deleteAction = step("delete", input.refInput);
 export const setVatDeductibilityAction = step("set_vat_deductibility", input.vatInput, ({ value }) => ({
   vatDeductibility: value,
 }));
-export const submitAction = step("submit", input.refInput);
+export const submitAction = step("submit", input.refInput, undefined, creates);
 export const withdrawAction = step("withdraw", input.refInput);
 export const approveAction = step("approve", input.refInput);
 export const rejectAction = step("reject", input.rejectInput, ({ comment }) => ({ comment }));
-export const sendBackAction = step("send_back", input.sendBackInput, ({ reason }) => ({ reason }));
 /** 넘기기는 지출 관리 권한이 있어야만. 대상을 읽기 전에 거른다. */
 const manages = (actor: Actor) => actor.caps.has("expense.manage");
+/** 지급한 사람(pay)이나 지출 관리 권한. 돌려보내기·지급 취소가 같이 쓴다. 누구 것인지는 잠금 뒤에 다시 본다. */
+const paysOrManages = (actor: Actor) => pays(actor) || manages(actor);
+export const sendBackAction = step(
+  "send_back",
+  input.sendBackInput,
+  ({ reason }) => ({ reason }),
+  paysOrManages,
+);
 export const reassignAction = step(
   "reassign",
   input.reassignInput,
@@ -152,13 +159,11 @@ export const payPreviewAction = request(
   (db, actor, clock, data) => snapshot(db, (tx) => payPreview(tx, actor, clock, data)),
   pays,
 );
-/** 지급 취소는 지급한 사람(pay)이나 지출 관리 권한. 누구 것인지는 잠금 뒤에 다시 본다. */
-const cancels = (actor: Actor) => pays(actor) || manages(actor);
 export const cancelPaymentAction = step(
   "cancel_payment",
   input.cancelPaymentInput,
   ({ reason }) => ({ reason }),
-  cancels,
+  paysOrManages,
 );
 export const revealAccountAction = request(input.revealAccountInput, (db, actor, _clock, data) =>
   snapshot(db, (tx) => revealAccount(tx, actor, data.expenseId, data.round)),
