@@ -115,6 +115,14 @@ describe("서버 행동", () => {
 });
 
 describe("담당 넘기기 행동", () => {
+  it("지급·관리 권한이 없으면 지급 취소·미리보기는 대상이 무엇이든 FORBIDDEN", async () => {
+    const a = await load();
+    jar.set("dev_user_id", String(u.member.id));
+    const denied = { ok: false, code: "FORBIDDEN" };
+    expect(await a.cancelPaymentAction({ expenseId: 999, version: 1, reason: "x" })).toEqual(denied);
+    expect(await a.payPreviewAction({ expenseIds: [999], payDate: "2026-12-01" })).toEqual(denied);
+  });
+
   it("지출 관리 권한이 없으면 대상이 무엇이든 FORBIDDEN", async () => {
     const a = await load();
     await a.devLoginAction({ userId: u.lead.id });

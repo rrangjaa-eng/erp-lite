@@ -41,6 +41,9 @@ export async function cancelApproval(raw: unknown) {
 export async function payExpense(raw: unknown) {
   return flow.payAction(raw);
 }
+export async function previewPayment(raw: unknown) {
+  return flow.payPreviewAction(raw);
+}
 export async function cancelPayment(raw: unknown) {
   return flow.cancelPaymentAction(raw);
 }

@@ -9,6 +9,7 @@ import * as input from "./input";
 import type { Action } from "./machine";
 import { payPreview } from "./pay";
 import { payMany } from "./pay-many";
+import { payScreen } from "./pay-screen";
 import type { Actor } from "./permissions";
 import { revealAccount } from "./queries";
 import { currentActor, setDevUser } from "./session";
@@ -91,6 +92,8 @@ const pays = (actor: Actor) => actor.caps.has("pay");
 const creates = (actor: Actor) => actor.caps.has("expense.create");
 
 export const myExpensesData = read(myExpenses);
+// 지급 권한은 payScreen 이 대상을 읽기 전에 본다.
+export const payData = read(payScreen);
 // 결재함은 내 차례인 것만 주고, 상세는 보는 범위(getExpense)가 거른다. 결재하는 능력은 따로 없다.
 export const inboxData = read(inboxList);
 export const inboxDetailData = request(input.expenseRefInput, (db, actor, _clock, data) =>
@@ -142,9 +145,14 @@ export const payPreviewAction = request(
   (db, actor, clock, data) => snapshot(db, (tx) => payPreview(tx, actor, clock, data)),
   pays,
 );
-export const cancelPaymentAction = step("cancel_payment", input.cancelPaymentInput, ({ reason }) => ({
-  reason,
-}));
+/** 지급 취소는 지급한 사람(pay)이나 지출 관리 권한. 누구 것인지는 잠금 뒤에 다시 본다. */
+const cancels = (actor: Actor) => pays(actor) || manages(actor);
+export const cancelPaymentAction = step(
+  "cancel_payment",
+  input.cancelPaymentInput,
+  ({ reason }) => ({ reason }),
+  cancels,
+);
 export const revealAccountAction = request(input.revealAccountInput, (db, actor, _clock, data) =>
   snapshot(db, (tx) => revealAccount(tx, actor, data.expenseId, data.round)),
 );

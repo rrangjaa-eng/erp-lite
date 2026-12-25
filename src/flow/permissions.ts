@@ -1,5 +1,5 @@
 import { eq, or, sql, type SQL } from "drizzle-orm";
-import { approvalEvents, approvalSteps, expenseRounds, expenses } from "../../db/schema";
+import { approvalEvents, approvalSteps, expenseRounds, expenses, payments } from "../../db/schema";
 import type { Actor } from "./access";
 import type { ErrorCode } from "./errors";
 import { IN_FLIGHT, type Action } from "./machine";
@@ -173,3 +173,7 @@ export const sendBackFor = (actor: Actor): SQL =>
 export const payQueueFor = (actor: Actor): SQL =>
   sql`${eq(expenses.status, APPROVED)}
     and may_pay(${expenses.id}, ${expenses.round}, ${actor.id}::int)`;
+
+/** 내가 취소할 수 있는 지급 줄. can() 의 "cancel_payment" 와 같은 SQL 함수. */
+export const cancellableBy = (actor: Actor): SQL =>
+  sql`may_cancel_payment(${payments.expenseId}, ${payments.paidBy}, ${actor.id}::int)`;
