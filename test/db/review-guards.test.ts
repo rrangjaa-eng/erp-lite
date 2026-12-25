@@ -1,0 +1,200 @@
+/** 지급·승인의 지키는 선: 취소한 승인, DB 지급 불변식, 지급 확정일, 관리자 쓰기와의 경합. */
+import { asc, eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { approvalEvents, approvalSteps, payments, settings, userRoles } from "../../db/schema";
+import { runAdminChange } from "../../src/flow/admin";
+import { loadActor } from "../../src/flow/access";
+import { stuckSteps } from "../../src/flow/blocked";
+import { eligibleStepsOf } from "../../src/flow/resolve";
+import { transition } from "../../src/flow/transition";
+import { deactivate, dropCapability, setSelfHandling, unassign } from "../helpers/admin";
+import { buildCompany } from "../helpers/build-company";
+import { fixedClock } from "../helpers/clock";
+import { openTestDb } from "../helpers/db";
+import { approveAll, draft, KIND, sample, type ExpenseData } from "../helpers/flow";
+
+const clock = fixedClock("2026-12-24T03:00:00Z");
+const TODAY = "2026-12-24";
+const TOMORROW = "2026-12-25";
+
+let t: Awaited<ReturnType<typeof openTestDb>>;
+let u: Awaited<ReturnType<typeof t.reset>>;
+
+beforeAll(async () => {
+  t = await openTestDb();
+});
+afterAll(() => t.sql.end());
+beforeEach(async () => {
+  u = await t.reset();
+});
+
+async function submitted(data: ExpenseData = sample) {
+  const e = await draft(t.db, u.member, clock, data);
+  await e.run(u.member, "submit");
+  return e;
+}
+async function approved(data: ExpenseData = sample) {
+  const e = await submitted(data);
+  await approveAll(t.db, e);
+  return e;
+}
+const stepsOf = (expenseId: number) =>
+  t.db
+    .select()
+    .from(approvalSteps)
+    .where(eq(approvalSteps.expenseId, expenseId))
+    .orderBy(asc(approvalSteps.seq));
+
+describe("취소한 승인은 끝난 단계가 아니다", () => {
+  it("다시 처리할 단계로 자격·막힌 곳에 잡힌다", async () => {
+    const e = await submitted();
+    await e.run(u.lead, "approve");
+    await e.run(u.lead, "cancel_approval");
+    const [first] = await stepsOf(e.id);
+    const eligible = await t.db.transaction((tx) => eligibleStepsOf(tx, u.lead.id));
+    expect(eligible).toContain(`step:${first!.id}`);
+    await deactivate(t.db, u.lead.id);
+    expect(await t.db.transaction((tx) => stuckSteps(tx))).toContainEqual(
+      expect.objectContaining({ expenseId: e.id, seq: 1 }),
+    );
+  });
+});
+
+describe("DB 지급 불변식", () => {
+  const pay = (expenseId: number) =>
+    t.db.insert(payments).values({
+      expenseId,
+      round: 1,
+      vat: 0,
+      withholding: 0,
+      companyBorne: 0,
+      payable: 1,
+      taxInputs: {},
+      formula: "-",
+      payDate: TODAY,
+      paidAt: clock.now(),
+      paidBy: u.officer.id,
+    });
+  const refused = (query: PromiseLike<unknown>, message: string) =>
+    expect(query).rejects.toMatchObject({ cause: { message: expect.stringContaining(message) } });
+  const decide = (stepId: number, actorId: number, kind: "approved" | "cancelled") =>
+    t.db.insert(approvalEvents).values({ stepId, actorId, kind, at: clock.now() });
+
+  it("비활성인 사람의 지급은 거부", async () => {
+    const e = await approved();
+    await deactivate(t.db, u.officer.id);
+    await refused(pay(e.id), "paid_by cannot pay");
+  });
+
+  it("pay 를 잃은 사람의 지급은 거부", async () => {
+    const e = await approved();
+    await dropCapability(t.db, u.ids.role("경영관리"), "pay");
+    await refused(pay(e.id), "paid_by cannot pay");
+  });
+
+  it("지급 단계에는 승인 기록을 남길 수 없다", async () => {
+    const e = await submitted();
+    const payStep = (await stepsOf(e.id)).find((s) => s.isPay)!;
+    await refused(decide(payStep.id, payStep.actorId, "approved"), "pay step cannot be approved");
+  });
+
+  it("취소한 승인만 있는 회차는 지급할 수 없다", async () => {
+    const e = await submitted();
+    const [first] = await stepsOf(e.id);
+    await decide(first!.id, first!.actorId, "approved");
+    await decide(first!.id, first!.actorId, "cancelled");
+    await refused(pay(e.id), "no approved step");
+  });
+});
+
+describe("지급 확정일", () => {
+  const paid = (expenseId: number) =>
+    t.db.select().from(payments).where(eq(payments.expenseId, expenseId));
+
+  it("내일 지급일은 거부", async () => {
+    const e = await approved();
+    await expect(e.run(u.officer, "pay", { payDate: TOMORROW })).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      field: "payDate",
+    });
+    expect(await paid(e.id)).toEqual([]);
+  });
+
+  it("부가세 증빙일이 미래면 오늘 지급해도 거부", async () => {
+    const e = await approved({ ...sample, taxKindId: KIND.vat, evidenceDate: TOMORROW });
+    await expect(e.run(u.officer, "pay")).rejects.toMatchObject({ code: "TAX_DATE_IN_FUTURE" });
+    expect(await paid(e.id)).toEqual([]);
+  });
+
+  it("증빙일이 오늘이면 지급", async () => {
+    const e = await approved({ ...sample, taxKindId: KIND.vat, evidenceDate: TODAY });
+    await e.run(u.officer, "pay");
+    expect(await paid(e.id)).toHaveLength(1);
+  });
+
+  it("세율 기준일이 아닌 증빙일은 미래여도 지급", async () => {
+    const e = await approved({ ...sample, evidenceDate: TOMORROW });
+    await e.run(u.officer, "pay");
+    expect(await paid(e.id)).toHaveLength(1);
+  });
+});
+
+it("일반 지급 단계는 원래 출처를 잃어도 pay 가 있으면 지급한다(설정 §5-5)", async () => {
+  const e = await approved();
+  await unassign(t.db, u.officer.id, u.ids.role("경영관리"));
+  await t.db.insert(userRoles).values({ userId: u.officer.id, roleId: u.ids.role("관리자") });
+  await e.run(await loadActor(t.db, u.officer.id), "pay");
+});
+
+/** 잠금을 기다리는 곳이 생기거나 그 일이 끝날 때까지. */
+async function blockedOrSettled(work: Promise<unknown>) {
+  let settled = false;
+  void work.then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+  for (let i = 0; i < 500 && !settled; i++) {
+    const [row] = await t.sql`select count(*)::int as n from pg_locks
+      where locktype = 'advisory' and not granted`;
+    if (row!.n > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+it("먼저 커밋되는 스위치 끄기가 본인 처리를 막는다", async () => {
+  await t.clear();
+  const ids = await buildCompany(t.db, "c4");
+  await setSelfHandling(t.db, true);
+  const z = await loadActor(t.db, ids.user("Z"));
+  const e = await draft(t.db, z, clock);
+  await e.run(z, "submit");
+  const [row] = await t.db
+    .select()
+    .from(settings)
+    .where(eq(settings.key, "self_handling"));
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let written!: () => void;
+  const wrote = new Promise<void>((resolve) => (written = resolve));
+  const admin = t.db.transaction(async (tx) => {
+    const change = {
+      kind: "company",
+      key: "self_handling",
+      version: row!.version,
+      value: { enabled: false },
+    } as const;
+    await runAdminChange(tx, z.id, change, clock);
+    written();
+    await gate;
+  });
+  await wrote;
+  const approve = t.db.transaction((tx) =>
+    transition(tx, e.id, "approve", z, clock, { version: e.version }),
+  );
+  await blockedOrSettled(approve);
+  release();
+  await admin;
+  await expect(approve).rejects.toMatchObject({ code: "STEP_NOT_QUALIFIED" });
+  expect(await t.db.select().from(approvalEvents)).toEqual([]);
+});
