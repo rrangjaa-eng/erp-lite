@@ -51,6 +51,8 @@ const SCHEMAS = {
     name: nameInput.optional(),
     teamId: id.optional(),
     active: z.boolean().optional(),
+    /** 프로필과 역할을 한 번에 저장·기록·되돌리기 위한 칸. 있으면 settings.roles 도 필요하다. */
+    roleIds: roleIds.optional(),
   }),
   grant: z.object({ kind: z.literal("grant"), userId: id, version, roleIds }),
   "team:create": z.object({
@@ -185,6 +187,11 @@ async function applyUser(tx: Tx, change: AdminChange & { kind: "user" }): Promis
   const row = await findUser(tx, change.id);
   sameVersion(row, change.version);
   if (change.teamId !== undefined) await findTeam(tx, change.teamId);
+  const roleChange =
+    change.roleIds === undefined
+      ? null
+      : { before: await rolesOf(tx, row.id), after: change.roleIds };
+  if (roleChange) await setRoles(tx, row.id, roleChange.after);
   const [next] = await tx
     .update(users)
     .set({
@@ -195,7 +202,11 @@ async function applyUser(tx: Tx, change: AdminChange & { kind: "user" }): Promis
     })
     .where(eq(users.id, row.id))
     .returning();
-  return { target: `user:${row.id}`, before: userView(row), after: userView(next!) };
+  return {
+    target: `user:${row.id}`,
+    before: { ...userView(row), ...(roleChange && { roleIds: roleChange.before }) },
+    after: { ...userView(next!), ...(roleChange && { roleIds: roleChange.after }) },
+  };
 }
 
 async function applyGrant(tx: Tx, change: AdminChange & { kind: "grant" }): Promise<Applied> {

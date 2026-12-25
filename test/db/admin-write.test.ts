@@ -425,3 +425,33 @@ describe("되돌리기", () => {
     });
   });
 });
+
+describe("화면용 미리보기", () => {
+  it("낼 수 없는 사람은 이 변경으로 새로 생기는 사람만", async () => {
+    await build("c1");
+    // 디자인 팀장을 비우면 B·C·D 가 낼 수 없게 된다.
+    const emptied = await preview("A", await lead("디자인", null));
+    expect(emptied.cannotSubmit.map((b) => b.userId)).toContain(ids.user("B"));
+    await write("A", await lead("디자인", null));
+    // 이미 막혀 있던 사람은 다른 변경의 미리보기에 다시 나오지 않는다.
+    const rename = await preview("A", {
+      kind: "user",
+      op: "update",
+      id: ids.user("B"),
+      version: 1,
+      name: "비",
+    });
+    expect(rename.cannotSubmit).toEqual([]);
+  });
+
+  it("승인해 줄 다른 사람이 있을 때만 needsApproval", async () => {
+    await build("c2");
+    const asks = await preview("F", await lead("영업1", "F"));
+    expect(asks).toMatchObject({ selfGrowth: true, needsApproval: true });
+
+    await t.clear();
+    await build("c4");
+    const alone = await preview("Z", selfSwitch(0));
+    expect(alone).toMatchObject({ selfGrowth: true, needsApproval: false });
+  });
+});

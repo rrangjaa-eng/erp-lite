@@ -39,11 +39,13 @@ export type AdminPreview = {
   stepsToReassign: { expenseId: number; seq: number }[];
   teamLeadEmptied: { teamId: number; members: number }[];
   selfGrowth: boolean;
+  /** 저장 대신 다른 관리자의 승인을 받아야 한다. */
+  needsApproval: boolean;
   lastKeyLost: boolean;
 };
 
 export type AdminResult =
-  | { status: "saved"; eventId: number; alone: boolean }
+  | { status: "saved"; eventId: number; alone: boolean; target: string }
   | { status: "requested"; requestId: number };
 
 async function requiredCaps(tx: Tx, change: AdminChange): Promise<Capability[]> {
@@ -52,6 +54,9 @@ async function requiredCaps(tx: Tx, change: AdminChange): Promise<Capability[]> 
     const fallback = await companySetting(tx, "default_role_id");
     const plain = change.roleIds.length === 1 && change.roleIds[0] === fallback?.value;
     return plain ? ["settings.people"] : ["settings.people", "settings.roles"];
+  }
+  if (change.kind === "user" && change.op === "update" && change.roleIds !== undefined) {
+    return ["settings.people", "settings.roles"];
   }
   return ["settings.people"];
 }
@@ -83,6 +88,7 @@ async function snapshot(tx: Tx, actorId: number) {
       )
     ).length,
     stuck: await stuckSteps(tx),
+    blocked: (await submittability(tx)).blocked,
     leads: (await activeLeads(tx)).map((t) => t.teamId),
   };
 }
@@ -108,6 +114,7 @@ async function evaluate(tx: Tx, actorId: number, change: AdminChange) {
     (before.otherRoleHolders > 0 && after.otherRoleHolders === 0);
 
   const stuckBefore = new Set(before.stuck.map((s) => `${s.expenseId}:${s.seq}`));
+  const blockedBefore = new Set(before.blocked.map((b) => `${b.userId}:${b.routeId}`));
   const teamLeadEmptied = [];
   for (const teamId of before.leads.filter((id) => !after.leads.includes(id))) {
     const members = await userIdsWhere(
@@ -119,12 +126,13 @@ async function evaluate(tx: Tx, actorId: number, change: AdminChange) {
   const preview: AdminPreview = {
     gains,
     losses: capDiff(before.caps, after.caps),
-    cannotSubmit: (await submittability(tx)).blocked,
+    cannotSubmit: after.blocked.filter((b) => !blockedBefore.has(`${b.userId}:${b.routeId}`)),
     stepsToReassign: after.stuck
       .filter((s) => !stuckBefore.has(`${s.expenseId}:${s.seq}`))
       .map(({ expenseId, seq }) => ({ expenseId, seq })),
     teamLeadEmptied,
     selfGrowth: growth,
+    needsApproval: growth && before.otherRoleHolders > 0,
     lastKeyLost: (await loginableKeyHolders(tx)).length === 0,
   };
   return { applied, preview, othersBefore: before.otherRoleHolders };
@@ -181,7 +189,7 @@ export async function runAdminChange(
     .insert(adminEvents)
     .values({ ...event, kind: change.kind, before: applied.before, after: applied.after, alone })
     .returning();
-  return { status: "saved", eventId: saved!.id, alone };
+  return { status: "saved", eventId: saved!.id, alone, target: applied.target };
 }
 
 export function adminWrite(
@@ -230,8 +238,8 @@ function reverting(event: typeof adminEvents.$inferSelect): AdminChange {
     const target = { kind: "user", op: "update", id: after.id, version: after.version } as const;
     // 사람은 지우지 않는다. 만든 것은 비활성으로 되돌린다.
     if (!before) return { ...target, active: false };
-    const { name, teamId, active } = before;
-    return { ...target, name, teamId, active };
+    const { name, teamId, active, roleIds } = before;
+    return { ...target, name, teamId, active, roleIds };
   }
   if (event.kind === "team") {
     if (!before && after) {
