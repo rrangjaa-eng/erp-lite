@@ -11,6 +11,10 @@ export const ERROR_CODES = [
   "ALREADY_APPROVED",
   "HAS_HISTORY",
   "SETTING_INVALID",
+  "STEP_NOT_QUALIFIED",
+  "LAST_KEY",
+  "ALREADY_INSTALLED",
+  "ROUTE_INVALID",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
