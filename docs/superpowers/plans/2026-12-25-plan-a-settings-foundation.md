@@ -23,7 +23,7 @@
 - 문구는 해요체, 짧게. 화면 문구는 설정 §3-3·§5-7·§11의 글자를 그대로 쓴다.
 - 커밋 제목 영어 접두어(feat/fix/docs/chore/test) + 한국어 본문, 한 커밋 한 의도. 끝에 `Co-Authored-By` 줄.
 - 실제 회사 이름·비밀값·이메일을 파일에 넣지 않는다. 증명표 회사는 `c1`~`c4`, 사람은 설정 §10의 글자 이름(A, B, …)만.
-- 부를 스킬: 모든 코드 과제 `superpowers:test-driven-development`, 실패는 `superpowers:systematic-debugging`, 커밋·「됐다」 전 `superpowers:verification-before-completion`, 화면 과제는 먼저 `plant8:design-gate`. PR 본문에 실제로 부른 스킬과 시각(KST).
+- 부를 스킬: 모든 코드 과제 `superpowers:test-driven-development`, 실패는 `superpowers:systematic-debugging`, 커밋·「됐다」 전 `superpowers:verification-before-completion`, 화면 과제는 먼저 디자인 점검 스킬(design-gate). PR 본문에 실제로 부른 스킬과 시각(KST).
 
 ## PR 나누기 (CLAUDE.md §4·§5)
 
@@ -447,7 +447,7 @@ unit permissions.test.ts: `Actor`를 `{ id, caps: new Set([...]) }`로, `"모든
 
 ### Task 12: 디자인 토큰·글꼴·설정 화면 틀
 
-먼저 `plant8:design-gate`를 부른다. 디자인 정본은 `/mnt/project-files/new-repo/design/`(읽기만, 고치지 않음).
+먼저 디자인 점검 스킬(design-gate)를 부른다. 디자인 정본은 `/mnt/project-files/new-repo/design/`(읽기만, 고치지 않음).
 
 **Files:**
 - Create: `docs/design/tokens.css`(원본 `tokens.css` 그대로 복사), `docs/design/SYSTEM.md`(README·components.html 규칙을 30줄 안으로: 노랑은 지금 메뉴·주 버튼 하나·고른 줄만, 바탕 연한 살구, 도장·반려 빨강, 하늘색 없음, Pretendard 하나·숫자 고정폭 `font-variant-numeric: tabular-nums`, 표 줄 44px, 해요체, 확인 창 대신 되돌리기), `public/fonts/pretendard/`(원본 `fonts/pretendard/`의 css·woff2·LICENSE만, 약 3.1MB. **`fonts2/`는 복사하지 않음**), `app/globals.css`(tokens.css import + 기본 글자), `app/settings/layout.tsx`(왼쪽/위 메뉴 3개, 지금 메뉴만 노랑), `app/settings/page.tsx`(→ 사람으로 이동), `src/flow/admin-queries.ts`의 `adminNav(actor): { people: boolean; teams: boolean; blocked: boolean }`

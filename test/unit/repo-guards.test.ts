@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { EVIDENCE_BODY_LIMIT_MB, EVIDENCE_MAX_BYTES } from "../../src/limits";
 
-const files = ["src", "app"].flatMap((dir) =>
+const files = ["src", "app", "db", "docs", "e2e", "public"].flatMap((dir) =>
   readdirSync(dir, { recursive: true, encoding: "utf8" })
     .map((name) => join(dir, name))
     .filter((path) => statSync(path).isFile()),
