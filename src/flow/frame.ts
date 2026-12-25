@@ -17,6 +17,7 @@ export async function frameData(tx: Tx, actor: Actor) {
     menus: {
       expenses: actor.caps.has("expense.create"),
       inbox: steps > 0,
+      pay: actor.caps.has("pay"),
       settings: Object.values(adminNav(actor)).some(Boolean),
     },
   };

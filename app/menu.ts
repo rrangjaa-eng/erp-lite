@@ -2,6 +2,7 @@
 export const MENUS = [
   { key: "expenses", label: "지출결의", href: "/expenses" },
   { key: "inbox", label: "결재함", href: "/inbox" },
+  { key: "pay", label: "지급", href: "/pay" },
   { key: "settings", label: "설정", href: "/settings" },
 ] as const;
 
