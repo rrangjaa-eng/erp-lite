@@ -21,7 +21,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "dup": "jscpd",
-    "check": "pnpm lint && pnpm typecheck && pnpm dup"
+    "lint:css": "stylelint \"app/**/*.css\"",
+    "check": "pnpm lint && pnpm lint:css && pnpm typecheck && pnpm dup"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
@@ -39,6 +40,8 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.17.0",
     "jscpd": "^5.4.4",
+    "stylelint": "18.3.0",
+    "stylelint-declaration-strict-value": "1.13.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2"

@@ -1,6 +1,5 @@
 # 뒤로 미룬 것
 
-- stylelint(+`stylelint-declaration-strict-value`)는 사용자가 승인함(2026-12-25 03:17 KST). 디자인 토큰을 복사해 올 때 켠다.
 - TypeScript는 6.0에 고정했다. typescript-eslint가 7.x를 지원하면 올린다.
 - import 금지 lint는 정적 import만 본다(`await import()`는 못 막음).
 - 작성 중 세금 미리보기(FOUNDATION 1-1)용 서버 함수는 화면 PR에서 추가한다.
