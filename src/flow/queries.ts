@@ -91,10 +91,11 @@ export async function payQueue(tx: Tx, who: Actor) {
   const actor = await loadActor(tx, who.id);
   const where = payQueueFor(actor);
   const items = await readSubmitted(tx, where, asc(expenseRounds.payeeBank), asc(expenses.id));
+  // 합계는 화면 경계를 십진 문자열로 넘는다(지출 §6).
   const total = (key: "vat" | "withholding" | "companyBorne" | "payable") =>
-    sumWon(items.map((item) => item.amounts[key]));
+    String(sumWon(items.map((item) => item.amounts[key])));
   const summary = {
-    supply: sumWon(items.map((item) => item.supplyKrw)),
+    supply: String(sumWon(items.map((item) => item.supplyKrw))),
     vat: total("vat"),
     withholding: total("withholding"),
     companyBorne: total("companyBorne"),

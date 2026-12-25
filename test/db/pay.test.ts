@@ -139,15 +139,15 @@ describe("지급 대상", () => {
       amounts: { vat: 20_000, payable: 220_000 },
     });
     expect(q.summary).toEqual({
-      supply: 1_200_000,
-      vat: 20_000,
-      withholding: 33_000,
-      companyBorne: 0,
-      payable: 1_187_000,
+      supply: "1200000",
+      vat: "20000",
+      withholding: "33000",
+      companyBorne: "0",
+      payable: "1187000",
     });
     expect((await queue(u.admin)).items.map((x) => x.id)).toEqual([mine.id]);
     expect((await queue(u.member)).items).toEqual([]);
-    expect((await queue(u.lead)).summary.payable).toBe(0);
+    expect((await queue(u.lead)).summary.payable).toBe("0");
   });
 });
 

@@ -175,7 +175,8 @@ export async function myExpenses(tx: Tx, who: Actor, clock: Clock) {
   const paidTotals = {
     count: done.length,
     thisMonth: done.filter((item) => item.paidOn?.startsWith(month)).length,
-    total: sumWon(done.flatMap((item) => (item.payable === null ? [] : [item.payable]))),
+    // 합계는 화면 경계를 십진 문자열로 넘는다(지출 §6).
+    total: String(sumWon(done.flatMap((item) => (item.payable === null ? [] : [item.payable])))),
   };
   return { items, paid: paidTotals };
 }

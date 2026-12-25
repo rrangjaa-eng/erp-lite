@@ -167,7 +167,7 @@ describe("개발용 시드", () => {
     const { items, paid } = await t.db.transaction((tx) => myExpenses(tx, actor, systemClock));
     expect(items.map((i) => i.stage).filter((s) => s === "going")).toHaveLength(6);
     expect(items.filter((i) => i.stage === "returned").map((i) => i.payable)).toEqual([102_850]);
-    expect(paid).toMatchObject({ count: 2, total: 2_991_500 });
+    expect(paid).toMatchObject({ count: 2, total: "2991500" });
     expect(items.filter((i) => i.stage === "going").map((i) => i.payable)).toEqual([
       2_127_400, 1_600_000, 1_100_000, 295_240, 203_500, 45_980,
     ]);

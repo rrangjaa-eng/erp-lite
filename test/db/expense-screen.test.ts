@@ -46,7 +46,7 @@ describe("내 지출결의", () => {
     await draft(t.db, u.other, clock);
 
     const { items, paid } = await list(u.member);
-    expect(paid).toEqual({ count: 0, thisMonth: 0, total: 0 });
+    expect(paid).toEqual({ count: 0, thisMonth: 0, total: "0" });
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       id: e.id,
@@ -87,7 +87,7 @@ describe("내 지출결의", () => {
     await approveAll(t.db, e);
     await e.run(u.officer, "pay");
     const { items, paid } = await list(u.member);
-    expect(paid).toEqual({ count: 1, thisMonth: 1, total: 967_000 });
+    expect(paid).toEqual({ count: 1, thisMonth: 1, total: "967000" });
     expect(items.map((i) => [i.status, i.payable, i.paidOn])).toEqual([
       ["paid", 967_000, "2026-12-24"],
       ["draft", null, null],

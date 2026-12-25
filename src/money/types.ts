@@ -1,6 +1,8 @@
 import { MAX_WON } from "../limits";
 
 export type Won = number & { readonly __brand: "Won" };
+/** 여러 건의 합계. 상한(MAX_WON)은 건별 금액에만 있고 합계에는 없다(지출 §6). */
+export type WonTotal = bigint & { readonly __brand: "WonTotal" };
 /** 만분율 (3.3% = 330) */
 export type Bp = number & { readonly __brand: "Bp" };
 
@@ -30,7 +32,7 @@ export function bp(x: number): Bp {
   return x as Bp;
 }
 
-/** 저장된 금액의 합. 중간 합은 BigInt, 결과가 상한을 넘으면 거부. */
-export function sumWon(values: readonly number[]): Won {
-  return won(Number(values.reduce((total, value) => total + BigInt(won(value)), 0n)));
+/** 저장된 건별 금액의 합. */
+export function sumWon(values: readonly number[]): WonTotal {
+  return values.reduce((total, value) => total + BigInt(won(value)), 0n) as WonTotal;
 }

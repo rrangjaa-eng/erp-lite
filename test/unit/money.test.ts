@@ -209,14 +209,23 @@ describe("computeTax", () => {
 });
 
 describe("합계", () => {
-  it("저장된 금액을 더한다", () => {
-    expect(sumWon([])).toBe(0);
-    expect(sumWon([33_000, 0, 967_000])).toBe(1_000_000);
-    expect(sumWon([MAX_WON - 1, 1])).toBe(MAX_WON);
+  const MAX = BigInt(MAX_WON);
+
+  it("저장된 금액을 상한 없는 정수로 더한다", () => {
+    expect(sumWon([])).toBe(0n);
+    expect(sumWon([0, -0])).toBe(0n);
+    expect(sumWon([33_000, 0, 967_000])).toBe(1_000_000n);
+    expect(sumWon([MAX_WON])).toBe(MAX);
   });
 
-  it("상한을 넘거나 정수 원이 아니면 거부", () => {
-    expect(() => sumWon([MAX_WON, 1])).toThrow("WON_TOO_LARGE");
+  it("건별 상한 금액을 여러 번 더해도 거부하지 않고 정확하다", () => {
+    expect(sumWon([MAX_WON, 1])).toBe(MAX + 1n);
+    expect(sumWon([MAX_WON, MAX_WON])).toBe(2n * MAX);
+    expect(sumWon(Array<number>(100_001).fill(MAX_WON - 1))).toBe(100_001n * (MAX - 1n));
+  });
+
+  it("더하는 건 하나하나는 건별 금액이어야 한다", () => {
+    expect(() => sumWon([MAX_WON + 1])).toThrow("WON_TOO_LARGE");
     expect(() => sumWon([1.5, 1.5])).toThrow("WON_NOT_INTEGER");
     expect(() => sumWon([-1, 2])).toThrow("WON_NEGATIVE");
   });

@@ -135,7 +135,7 @@ export function MyList({ items, paid }: MyScreen) {
           {paid.count > 0 && (
             <>
               <p className="paid-line">
-                입금 끝 {paid.count}건 · {wonText(paid.total)}{" "}
+                입금 끝 {paid.count}건 · {wonText(BigInt(paid.total))}{" "}
                 <button
                   type="button"
                   className="link"
