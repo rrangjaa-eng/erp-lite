@@ -16,6 +16,7 @@ import { loadActor } from "./access";
 import { taxFor } from "./amounts";
 import { AppError } from "./errors";
 import { assertPayDate, type expenseInput } from "./input";
+import { lockQualifications } from "./lock";
 import { approvalState, lookup, type Action } from "./machine";
 import { can, visibleTo, type Actor, type Facts } from "./permissions";
 import { stepQualified } from "./qualify";
@@ -149,6 +150,8 @@ export async function transition(
   clock: Clock,
   input: TransitionInput,
 ) {
+  // 자격(stepQualified·능력)은 잠근 뒤에 읽고, 커밋까지 관리자 쓰기를 세운다.
+  await lockQualifications(tx);
   const { actor, expense: e, round, roundSteps, state, facts } = await loadExpense(
     tx,
     who,

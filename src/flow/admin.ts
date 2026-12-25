@@ -24,14 +24,11 @@ import {
 import { stuckSteps, submittability, type Blocked } from "./blocked";
 import { SENSITIVE, type Capability } from "./capabilities";
 import { AppError } from "./errors";
+import { lockAdmin } from "./lock";
 import { eligibleStepsOf } from "./resolve";
 import { inSavepoint } from "./savepoint";
 
 export type { AdminChange } from "./admin-apply";
-
-/** 회사 단위 잠금 하나. 관리자 쓰기를 한 줄로 세운다(설정 §6-2). */
-const ADMIN_LOCK = 4_201_001;
-export const lockAdmin = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(${ADMIN_LOCK})`);
 
 type CapChange = { userId: number; caps: Capability[] };
 

@@ -18,7 +18,7 @@ import {
   users,
 } from "../../db/schema";
 import type { Clock } from "../time";
-import { lockAdmin } from "./admin";
+import { lockAdmin } from "./lock";
 import { companySetting, nameInput } from "./admin-apply";
 import { CAPABILITY_KEYS, type Capability } from "./capabilities";
 import { AppError } from "./errors";
