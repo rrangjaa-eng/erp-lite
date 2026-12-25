@@ -9,6 +9,7 @@ import {
   expenseRounds,
   expenses,
   payments,
+  VAT_DEDUCTIBILITY,
 } from "../../db/schema";
 import { EVIDENCE_MAX_FILES } from "../limits";
 import { todayKst, type Clock } from "../time";
@@ -45,6 +46,8 @@ export type TransitionInput = {
   reattachFileId?: number;
   /** detach */
   fileId?: number;
+  /** set_vat_deductibility */
+  vatDeductibility?: (typeof VAT_DEDUCTIBILITY)[number];
   /** reassign: 넘겨받는 사람 */
   toUserId?: number;
 };
@@ -248,6 +251,10 @@ export async function transition(
       if (!input.data) throw new AppError("INVALID_INPUT");
       await assertChoosable(tx, input.data);
       patch = input.data;
+      break;
+    case "set_vat_deductibility":
+      if (!input.vatDeductibility) throw new AppError("INVALID_INPUT", "value");
+      patch = { vatDeductibility: input.vatDeductibility };
       break;
     case "delete":
       // 파일 줄은 expenses 를 가리키므로 먼저 지운다. 잠금에 실패하면 함께 되돌아간다.

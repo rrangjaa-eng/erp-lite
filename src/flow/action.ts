@@ -73,6 +73,9 @@ export const editAction = step("edit", input.editInput, (data) => ({
   data: input.expenseInput.parse(data), // expenseId·version 을 떼어 낸다
 }));
 export const deleteAction = step("delete", input.refInput);
+export const setVatDeductibilityAction = step("set_vat_deductibility", input.vatInput, ({ value }) => ({
+  vatDeductibility: value,
+}));
 export const submitAction = step("submit", input.refInput);
 export const withdrawAction = step("withdraw", input.refInput);
 export const approveAction = step("approve", input.refInput);

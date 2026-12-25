@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Tx } from "../../db/client";
 import { approvalEvents, approvalSteps, expenses, taxKindVersions, teams } from "../../db/schema";
 import { loadActor } from "../../src/flow/access";
+import { parseInput, vatInput } from "../../src/flow/input";
 import type { Actor } from "../../src/flow/permissions";
 import { getExpense, listExpenses, listInbox, payQueue } from "../../src/flow/queries";
 import { createExpense, transition } from "../../src/flow/transition";
@@ -456,5 +457,56 @@ describe("돌려보내기와 관리자 반려", () => {
     await approveAll(t.db, e);
     await e.run(u.officer, "cancel_approval");
     expect((await detail(e.id)).status).toBe("submitted");
+  });
+});
+
+describe("부가세 공제 구분", () => {
+  const set = (e: Awaited<ReturnType<typeof make>>, actor: Actor, value = "deductible" as const) =>
+    e.run(actor, "set_vat_deductibility", { vatDeductibility: value });
+
+  it("작성자와 expense.manage 는 초안·반려에서 바꾼다(다른 칸은 그대로)", async () => {
+    const e = await make();
+    const before = await detail(e.id, u.member);
+    await set(e, u.member);
+    expect(await detail(e.id, u.member)).toMatchObject({
+      vatDeductibility: "deductible",
+      title: before.title,
+      supplyKrw: before.supplyKrw,
+      status: "draft",
+    });
+    await e.run(u.member, "submit");
+    await e.run(u.lead, "reject", { comment: "다시" });
+    await e.run(u.admin, "set_vat_deductibility", { vatDeductibility: "non_deductible" });
+    expect(await detail(e.id)).toMatchObject({
+      vatDeductibility: "non_deductible",
+      status: "rejected",
+    });
+  });
+
+  it("view_all·결재자는 FORBIDDEN, 제출 중이면 INVALID_STATE", async () => {
+    const e = await make();
+    await e.run(u.member, "submit");
+    await e.run(u.lead, "reject", { comment: "다시" });
+    for (const actor of [u.officer, u.lead]) {
+      await expect(set(e, actor)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+    await e.run(u.member, "submit");
+    await expect(set(e, u.member)).rejects.toMatchObject({ code: "INVALID_STATE" });
+  });
+
+  it("이미 낸 회차의 값은 그대로, 다음 제출에 새 값", async () => {
+    const e = await make();
+    await e.run(u.member, "submit");
+    await e.run(u.lead, "reject", { comment: "다시" });
+    await set(e, u.member);
+    await e.run(u.member, "submit");
+    const { rounds } = await detail(e.id);
+    expect(rounds.map((r) => r.vatDeductibility)).toEqual(["undetermined", "deductible"]);
+  });
+
+  it.each(["maybe", "", 1, undefined])("서버 행동: %p 는 INVALID_INPUT", (value) => {
+    expect(() => parseInput(vatInput, { expenseId: 1, version: 1, value })).toThrow(
+      "INVALID_INPUT (value)",
+    );
   });
 });

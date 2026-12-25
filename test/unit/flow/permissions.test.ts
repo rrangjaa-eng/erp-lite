@@ -38,6 +38,14 @@ describe("can()", () => {
     },
   );
 
+  it("set_vat_deductibility 는 작성자와 관리할 수 있는 사람", () => {
+    expect(can(author, "set_vat_deductibility", facts())).toBeNull();
+    expect(can(manager, "set_vat_deductibility", facts({ manages: true }))).toBeNull();
+    for (const other of [lead, payer, viewer]) {
+      expect(can(other, "set_vat_deductibility", facts())).toBe("FORBIDDEN");
+    }
+  });
+
   it("submit 은 지금 expense.create 가 있어야 한다", () => {
     expect(can(who(author.id), "submit", facts({ round: 0 }))).toBe("FORBIDDEN");
   });

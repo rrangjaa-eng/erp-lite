@@ -11,6 +11,8 @@ const ALLOWED: Record<string, string | null> = {
   "draft detach": "draft",
   "rejected attach": "rejected",
   "rejected detach": "rejected",
+  "draft set_vat_deductibility": "draft",
+  "rejected set_vat_deductibility": "rejected",
   "submitted withdraw": "draft",
   "submitted approve": "submitted",
   "submitted reject": "rejected",

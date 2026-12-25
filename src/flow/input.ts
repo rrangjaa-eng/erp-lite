@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VAT_DEDUCTIBILITY } from "../../db/schema";
 import {
   ACCOUNT_NO_PATTERN,
   EVIDENCE_MAX_BYTES,
@@ -38,6 +39,7 @@ export const editInput = expenseInput.extend(refInput.shape);
 // 빈 사유는 여기서 통과시키고 transition 이 COMMENT_REQUIRED 로 알린다.
 export const rejectInput = refInput.extend({ comment: z.string().trim().max(1000) });
 export const cancelPaymentInput = refInput.extend({ reason: z.string().trim().max(1000) });
+export const vatInput = refInput.extend({ value: z.enum(VAT_DEDUCTIBILITY) });
 export const sendBackInput = refInput.extend({ reason: z.string().trim().max(1000) });
 export const reassignInput = refInput.extend({ toUserId: id });
 export const payInput = refInput.extend({ payDate: z.iso.date() });

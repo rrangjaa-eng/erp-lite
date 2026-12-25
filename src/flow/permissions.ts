@@ -52,6 +52,8 @@ export function can(actor: Actor, action: Action | "view_account", f: Facts): Er
     case "attach":
     case "detach":
       return only(isAuthor);
+    case "set_vat_deductibility":
+      return only(isAuthor || f.manages);
     case "submit":
       return only(isAuthor && has("expense.create"));
     case "view_account":

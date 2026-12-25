@@ -15,6 +15,7 @@ export const ACTIONS = [
   "reassign",
   "attach",
   "detach",
+  "set_vat_deductibility",
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -38,6 +39,7 @@ export const TRANSITIONS: Record<ExpenseStatus, Partial<Record<Action, Row>>> = 
     submit,
     attach: { next: "draft" },
     detach: { next: "draft" },
+    set_vat_deductibility: { next: "draft" },
   },
   submitted: {
     withdraw: { next: "draft" },
@@ -57,6 +59,7 @@ export const TRANSITIONS: Record<ExpenseStatus, Partial<Record<Action, Row>>> = 
     submit,
     attach: { next: "rejected" },
     detach: { next: "rejected" },
+    set_vat_deductibility: { next: "rejected" },
   },
   paid: { cancel_payment: { next: "approved" } },
 };
