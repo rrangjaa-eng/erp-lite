@@ -104,7 +104,6 @@ const at = (name: string) => timestamp(name, { withTimezone: true });
 /** 동시 저장을 알아채는 번호. */
 const version = () => integer().notNull().default(1);
 /** 빈칸·줄바꿈뿐이 아닌 글. NULL 은 거짓. */
-const notBlank = (column: AnyPgColumn) => sql`coalesce(${column} ~ '[^[:space:]]', false)`;
 const ref = (name: string, target: () => AnyPgColumn) =>
   integer(name).references(target);
 const inRange = (name: string, column: AnyColumn) =>
@@ -482,11 +481,7 @@ export const approvalEvents = pgTable(
       "approval_events_reassign_pair",
       sql`num_nonnulls(${t.fromActorId}, ${t.toActorId}) = case when ${t.kind} = 'reassign' then 2 else 0 end`,
     ),
-    // 반려·돌려보내기 사유는 필수(지출 §4-1).
-    check(
-      "approval_events_reason",
-      sql`${t.kind} not in ('rejected', 'sent_back') or ${notBlank(t.comment)}`,
-    ),
+    // 반려·돌려보내기·지급 취소의 사유 필수 CHECK 는 has_text 를 써서 0001_guards.sql 에 있다.
   ],
 );
 
@@ -514,10 +509,6 @@ export const payments = pgTable(
     check(
       "payments_cancel_all_or_none",
       sql`num_nulls(${t.cancelledAt}, ${t.cancelledBy}, ${t.cancelReason}) in (0, 3)`,
-    ),
-    check(
-      "payments_cancel_reason",
-      sql`${t.cancelledAt} is null or ${notBlank(t.cancelReason)}`,
     ),
     uniqueIndex("payments_one_active")
       .on(t.expenseId)

@@ -18,6 +18,18 @@ const integer = (min: number, max: number) =>
     .pipe(z.number().int().min(min).max(max));
 
 const text = z.string().trim().min(1).max(200);
+
+/**
+ * 사유의 「빈 값」 글자: 유니코드 White_Space + U+FEFF. 로캘에 기대지 않게 하나씩 적는다.
+ * DB 의 has_text(0001_guards.sql)가 같은 목록이고, reason-text.test.ts 가 모든 글자를 맞대 본다.
+ */
+const BLANK =
+  "[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]";
+const BLANK_ENDS = new RegExp(`^${BLANK}+|${BLANK}+$`, "g");
+export const trimText = (value: string): string => value.replace(BLANK_ENDS, "");
+export const hasText = (value: string): boolean => trimText(value) !== "";
+/** 빈 사유는 여기서 통과시키고 transition 이 COMMENT_REQUIRED 로 알린다. */
+const reasonText = z.string().transform(trimText).pipe(z.string().max(1000));
 const id = integer(1, 2_147_483_647);
 
 export const expenseInput = z.object({
@@ -36,11 +48,10 @@ export const expenseInput = z.object({
 /** version 은 화면이 보고 있던 값. 그 사이 바뀌었으면 CONFLICT. */
 export const refInput = z.object({ expenseId: id, version: id });
 export const editInput = expenseInput.extend(refInput.shape);
-// 빈 사유는 여기서 통과시키고 transition 이 COMMENT_REQUIRED 로 알린다.
-export const rejectInput = refInput.extend({ comment: z.string().trim().max(1000) });
-export const cancelPaymentInput = refInput.extend({ reason: z.string().trim().max(1000) });
+export const rejectInput = refInput.extend({ comment: reasonText });
+export const cancelPaymentInput = refInput.extend({ reason: reasonText });
 export const vatInput = refInput.extend({ value: z.enum(VAT_DEDUCTIBILITY) });
-export const sendBackInput = refInput.extend({ reason: z.string().trim().max(1000) });
+export const sendBackInput = refInput.extend({ reason: reasonText });
 export const reassignInput = refInput.extend({ toUserId: id });
 const amount = integer(0, MAX_WON).transform(won);
 /** 지급 화면이 본 예상값 묶음(지출 §5-2). */

@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   assertPayDate,
+  cancelPaymentInput,
   expenseInput,
+  hasText,
+  rejectInput,
+  sendBackInput,
+  trimText,
   parseInput,
   payInput,
   payManyInput,
   payPreviewInput,
 } from "../../../src/flow/input";
 import { MAX_WON } from "../../../src/limits";
+import { BLANK_SAMPLES, TEXT_SAMPLES } from "../../helpers/blank";
 import { fixedClock } from "../../helpers/clock";
 
 const valid = {
@@ -151,5 +157,23 @@ describe("지출결의 입력", () => {
     ["evidenceDate", "12/01/2026"],
   ])("%s = %j 는 거부", (key, value) => {
     expect(field({ ...valid, [key]: value })).toBe(key);
+  });
+});
+
+describe("사유의 빈 값", () => {
+  it.each(BLANK_SAMPLES)("%j 는 빈 값이고 다듬으면 남는 게 없다", (blank) => {
+    expect(hasText(blank)).toBe(false);
+    expect(parseInput(rejectInput, { expenseId: 1, version: 1, comment: blank }).comment).toBe("");
+    expect(parseInput(sendBackInput, { expenseId: 1, version: 1, reason: blank }).reason).toBe("");
+    expect(parseInput(cancelPaymentInput, { expenseId: 1, version: 1, reason: blank }).reason).toBe("");
+  });
+
+  it.each(TEXT_SAMPLES)("%j 는 글자가 있다", (value) => {
+    expect(hasText(value)).toBe(true);
+    expect(trimText(value)).not.toBe("");
+  });
+
+  it("앞뒤 공백만 떼고 안쪽은 남긴다", () => {
+    expect(trimText("\u3000 가 \u00a0나\n")).toBe("가 \u00a0나");
   });
 });

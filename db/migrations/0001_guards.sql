@@ -18,6 +18,19 @@ CREATE FUNCTION approval_step_completed(integer) RETURNS boolean LANGUAGE sql ST
   SELECT coalesce((SELECT approved_by IS NOT NULL FROM approval_steps WHERE id = $1), false)
 $$;
 --> statement-breakpoint
+-- 사유의 「빈 값」 정의는 여기 하나다. 로캘마다 다른 [:space:] 대신 글자를 적는다
+-- (앱 src/flow/input.ts 의 BLANK 와 같은 목록, reason-text.test.ts 가 맞대 본다).
+CREATE FUNCTION has_text(text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT coalesce($1 ~ '[^\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]', false)
+$$;
+--> statement-breakpoint
+-- 반려·돌려보내기·지급 취소의 사유 필수(지출 §4-1).
+ALTER TABLE approval_events ADD CONSTRAINT approval_events_reason
+  CHECK (kind NOT IN ('rejected', 'sent_back') OR has_text(comment));
+--> statement-breakpoint
+ALTER TABLE payments ADD CONSTRAINT payments_cancel_reason
+  CHECK (cancelled_at IS NULL OR has_text(cancel_reason));
+--> statement-breakpoint
 CREATE FUNCTION deny_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;

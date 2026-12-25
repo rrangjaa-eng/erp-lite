@@ -337,10 +337,6 @@
         "approval_events_reassign_pair": {
           "name": "approval_events_reassign_pair",
           "value": "num_nonnulls(\"approval_events\".\"from_actor_id\", \"approval_events\".\"to_actor_id\") = case when \"approval_events\".\"kind\" = 'reassign' then 2 else 0 end"
-        },
-        "approval_events_reason": {
-          "name": "approval_events_reason",
-          "value": "\"approval_events\".\"kind\" not in ('rejected', 'sent_back') or coalesce(\"approval_events\".\"comment\" ~ '[^[:space:]]', false)"
         }
       },
       "isRLSEnabled": false
@@ -1617,10 +1613,6 @@
         "payments_cancel_all_or_none": {
           "name": "payments_cancel_all_or_none",
           "value": "num_nulls(\"payments\".\"cancelled_at\", \"payments\".\"cancelled_by\", \"payments\".\"cancel_reason\") in (0, 3)"
-        },
-        "payments_cancel_reason": {
-          "name": "payments_cancel_reason",
-          "value": "\"payments\".\"cancelled_at\" is null or coalesce(\"payments\".\"cancel_reason\" ~ '[^[:space:]]', false)"
         }
       },
       "isRLSEnabled": false

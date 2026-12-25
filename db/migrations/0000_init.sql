@@ -42,8 +42,7 @@ CREATE TABLE "approval_events" (
 	"to_actor_id" integer,
 	"comment" text,
 	"at" timestamp with time zone NOT NULL,
-	CONSTRAINT "approval_events_reassign_pair" CHECK (num_nonnulls("approval_events"."from_actor_id", "approval_events"."to_actor_id") = case when "approval_events"."kind" = 'reassign' then 2 else 0 end),
-	CONSTRAINT "approval_events_reason" CHECK ("approval_events"."kind" not in ('rejected', 'sent_back') or coalesce("approval_events"."comment" ~ '[^[:space:]]', false))
+	CONSTRAINT "approval_events_reassign_pair" CHECK (num_nonnulls("approval_events"."from_actor_id", "approval_events"."to_actor_id") = case when "approval_events"."kind" = 'reassign' then 2 else 0 end)
 );
 --> statement-breakpoint
 CREATE TABLE "approval_routes" (
@@ -193,8 +192,7 @@ CREATE TABLE "payments" (
 	CONSTRAINT "payments_withholding_range" CHECK ("payments"."withholding" between 0 and 1000000000000000),
 	CONSTRAINT "payments_company_borne_range" CHECK ("payments"."company_borne" between 0 and 1000000000000000),
 	CONSTRAINT "payments_payable_range" CHECK ("payments"."payable" between 0 and 1000000000000000),
-	CONSTRAINT "payments_cancel_all_or_none" CHECK (num_nulls("payments"."cancelled_at", "payments"."cancelled_by", "payments"."cancel_reason") in (0, 3)),
-	CONSTRAINT "payments_cancel_reason" CHECK ("payments"."cancelled_at" is null or coalesce("payments"."cancel_reason" ~ '[^[:space:]]', false))
+	CONSTRAINT "payments_cancel_all_or_none" CHECK (num_nulls("payments"."cancelled_at", "payments"."cancelled_by", "payments"."cancel_reason") in (0, 3))
 );
 --> statement-breakpoint
 CREATE TABLE "role_capabilities" (

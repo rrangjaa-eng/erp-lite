@@ -17,7 +17,7 @@ import type { Clock } from "../time";
 import { loadActor } from "./access";
 import { assertExpected, expectedOf, taxFor, type Expected } from "./amounts";
 import { AppError } from "./errors";
-import { assertPayDate, assertRateStarted, type expenseInput } from "./input";
+import { assertPayDate, assertRateStarted, trimText, type expenseInput } from "./input";
 import { lockQualifications } from "./lock";
 import { approvalState, lookup, type Action } from "./machine";
 import {
@@ -248,8 +248,9 @@ export async function transition(
     return record({ stepId, kind, comment });
   };
   const required = (value: string | undefined, field: string) => {
-    if (!value?.trim()) throw new AppError("COMMENT_REQUIRED", field);
-    return value.trim();
+    const reason = trimText(value ?? "");
+    if (!reason) throw new AppError("COMMENT_REQUIRED", field);
+    return reason;
   };
 
   switch (action) {
