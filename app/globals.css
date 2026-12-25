@@ -1,13 +1,6 @@
 @import "../docs/design/tokens.css";
-
-/* 글꼴 파일을 가리키는 곳은 여기 하나다. 파일이 없으면 tokens.css --font 의 시스템 글꼴로 보인다. */
-@font-face {
-  font-family: "Pretendard Variable";
-  font-style: normal;
-  font-weight: 45 920;
-  font-display: swap;
-  src: url("/fonts/PretendardVariable.woff2") format("woff2-variations");
-}
+/* 글꼴 파일을 가리키는 곳은 여기 하나다. 글자 범위별 조각이라 화면에 나온 글자의 조각만 받는다. */
+@import "../public/fonts/pretendard/pretendard-dynamic-subset.css";
 
 *,
 *::before,

@@ -19,10 +19,24 @@ it("화면의 색은 tokens.css 에만 있다", () => {
   expect(screens.filter((f) => literal.test(readFileSync(f, "utf8")))).toEqual([]);
 });
 
-it("글꼴 파일 선언은 한 곳뿐이다", () => {
+const FONT_DIR = "public/fonts/pretendard";
+const FONT_CSS = `${FONT_DIR}/pretendard-dynamic-subset.css`;
+
+it("글꼴을 가리키는 곳은 app/globals.css 의 @import 한 곳이다", () => {
   const styles = [...screens, "docs/design/tokens.css"];
-  const declared = styles.filter((f) => readFileSync(f, "utf8").includes("@font-face"));
-  expect(declared).toEqual(["app/globals.css"]);
+  const read = (f: string) => readFileSync(f, "utf8");
+  expect(styles.filter((f) => read(f).includes("@font-face"))).toEqual([]);
+  expect(styles.filter((f) => /fonts\/|\.woff2?/.test(read(f)))).toEqual(["app/globals.css"]);
+  expect(read("app/globals.css")).toContain(`@import "../${FONT_CSS}";`);
+});
+
+it("글꼴 조각 파일과 라이선스가 저장소에 모두 있다", () => {
+  const files = [...readFileSync(FONT_CSS, "utf8").matchAll(/url\(\.\/([^)]+)\)/g)].map(
+    (m) => `${FONT_DIR}/${m[1]}`,
+  );
+  expect(files.length).toBeGreaterThan(0);
+  expect(files.filter((f) => !existsSync(f))).toEqual([]);
+  expect(readFileSync(`${FONT_DIR}/LICENSE.txt`, "utf8")).toContain("SIL OPEN FONT LICENSE");
 });
 
 it("비교용 글꼴(fonts2)은 저장소에 없다", () => {

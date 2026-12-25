@@ -8,7 +8,7 @@
 - 고른 선택지(체크 칩)는 노랑이 아니라 연한 살구 + 짙은 선.
 
 ## 글자
-- 제목·본문 모두 Pretendard 하나. 파일 위치 선언은 `app/globals.css`의 `@font-face` 한 곳.
+- 제목·본문 모두 Pretendard 하나. 파일을 가리키는 곳은 `app/globals.css`의 `@import` 한 곳(`public/fonts/pretendard/`, OFL).
 - 숫자는 고정폭(`font-variant-numeric: tabular-nums`).
 
 ## 모양과 행동

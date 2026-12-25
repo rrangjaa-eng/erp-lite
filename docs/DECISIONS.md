@@ -36,3 +36,4 @@
 - D-034 (2026-12-25) 승인 뒤에는 send_back, 결재 중에는 expense.manage 도 반려. 자기 건은 관리자 권한으로 반려·돌려보내기·담당 바꾸기를 못 한다.
 - D-035 (2026-12-25) 결재 자격의 정의는 SQL 함수 `step_qualified` 하나(앱과 트리거가 같이 부른다).
 - D-036 (2026-12-25) 담당 바꾸기는 reassign 기록 INSERT 트리거만 `actor_id` 를 바꾼다.
+- D-037 (2026-12-25) Pretendard 는 `public/fonts/pretendard/` 의 조각(dynamic subset) 92개(약 3.1MB, OFL)를 저장소에 둔다(사용자 카드 22:09, D-030의 대기 해소). 전체 한 파일은 디자인 폴더에 없고, 조각은 화면에 나온 글자 것만 받는다. 가리키는 곳은 `app/globals.css` 의 `@import` 하나.
