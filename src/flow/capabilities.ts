@@ -17,7 +17,13 @@ export const CAPABILITIES = [
 
 export type Capability = (typeof CAPABILITIES)[number]["key"];
 
-export const CAPABILITY_KEYS: readonly Capability[] = CAPABILITIES.map((c) => c.key);
+const [first, ...rest] = CAPABILITIES;
+
+/** 비어 있지 않은 목록으로 둔다. DB enum 이 그대로 받는다. */
+export const CAPABILITY_KEYS: readonly [Capability, ...Capability[]] = [
+  first.key,
+  ...rest.map((c) => c.key),
+];
 
 export const SENSITIVE: ReadonlySet<Capability> = new Set(
   CAPABILITIES.filter((c) => c.sensitive).map((c) => c.key),
