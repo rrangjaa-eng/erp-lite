@@ -1,6 +1,7 @@
 import { and, eq, ne, or, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "../../db/client";
 import { approvalSteps, expenses, users, type Role } from "../../db/schema";
+import { userIdsWhere } from "./access";
 import { AppError, type ErrorCode } from "./errors";
 import type { Action } from "./machine";
 
@@ -114,9 +115,8 @@ export async function findTeamLeadOf(tx: Tx, userId: number): Promise<number | n
   return lead ? lead.id : null;
 }
 
-export async function findAdminIds(tx: Tx): Promise<number[]> {
-  const rows = await tx.select({ id: users.id }).from(users).where(eq(users.role, "admin"));
-  return rows.map((r) => r.id);
+export function findAdminIds(tx: Tx): Promise<number[]> {
+  return userIdsWhere(tx, eq(users.role, "admin"));
 }
 
 /** 보는 범위의 유일한 자리. 목록·상세(404)·행동 전 조회가 함께 쓴다. */

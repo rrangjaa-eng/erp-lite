@@ -1,0 +1,58 @@
+import { and, asc, eq, sql, type SQL } from "drizzle-orm";
+import type { Db, Tx } from "../../db/client";
+import { roleCapabilities, userRoles, users } from "../../db/schema";
+import type { Capability } from "./capabilities";
+import { AppError } from "./errors";
+
+export type Actor = { id: number; caps: ReadonlySet<Capability> };
+
+/**
+ * 「활성 사용자의 역할 능력 합집합」 하위 질의. 능력 판정의 정의는 여기 하나다.
+ * 별칭(cap_*)은 바깥 질의의 같은 표를 가리지 않으려고 붙인다.
+ */
+export function capsOfSql(userId: SQL | number): SQL {
+  return sql`select cap_rc.capability
+    from ${userRoles} cap_ur
+    join ${roleCapabilities} cap_rc on cap_rc.role_id = cap_ur.role_id
+    join ${users} cap_u on cap_u.id = cap_ur.user_id
+    where cap_u.id = ${userId} and cap_u.active`;
+}
+
+/** 활성이고 그 능력을 가졌는가. */
+export function holdsCap(userId: SQL | number, cap: Capability): SQL<boolean> {
+  return sql<boolean>`exists (select 1 from (${capsOfSql(userId)}) held where held.capability = ${cap})`;
+}
+
+export async function capabilitiesOf(tx: Db | Tx, userId: number): Promise<Set<Capability>> {
+  const rows = await tx.execute<{ capability: Capability }>(capsOfSql(userId));
+  return new Set(rows.map((r) => r.capability));
+}
+
+export async function loadActor(db: Db | Tx, userId: number): Promise<Actor> {
+  const [user] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.id, userId), eq(users.active, true)));
+  if (!user) throw new AppError("UNAUTHENTICATED");
+  return { id: user.id, caps: await capabilitiesOf(db, user.id) };
+}
+
+/** 조건에 맞는 사람의 id, 작은 것부터. */
+export async function userIdsWhere(tx: Tx, where: SQL | undefined): Promise<number[]> {
+  const rows = await tx.select({ id: users.id }).from(users).where(where).orderBy(asc(users.id));
+  return rows.map((r) => r.id);
+}
+
+/**
+ * 역할과 사람을 둘 다 관리할 수 있는, 로그인할 수 있는 사람(설정 §3-3).
+ * 실제 로그인 전인 지금 「로그인할 수 있는」은 활성과 같다.
+ */
+export function loginableKeyHolders(tx: Tx): Promise<number[]> {
+  return userIdsWhere(
+    tx,
+    and(
+      holdsCap(sql`${users.id}`, "settings.roles"),
+      holdsCap(sql`${users.id}`, "settings.people"),
+    ),
+  );
+}
