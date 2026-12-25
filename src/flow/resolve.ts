@@ -2,7 +2,7 @@
 import { and, asc, eq, inArray, notExists, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "../../db/client";
 import { approvalEvents, approvalSteps, expenses, teams, users } from "../../db/schema";
-import { capabilitiesOf, userIdsWhere } from "./access";
+import { capabilitiesOf, findActiveUser, userIdsWhere } from "./access";
 import { IN_FLIGHT } from "./machine";
 import { jsonb, qualifiesForSource, selfSwitchOn, stepQualified, stepSourceHolds } from "./qualify";
 import { loadRoutes } from "./routes";
@@ -188,14 +188,11 @@ export async function eligibleStepsOf(tx: Tx, actorId: number): Promise<Set<stri
     where ${stepSourceHolds(actor, sql`s.step`, sql`el_t.id`)}`);
   for (const row of rows) found.add(row.key);
 
-  const [me] = await tx
-    .select({ teamId: users.teamId })
-    .from(users)
-    .where(and(eq(users.id, actorId), eq(users.active, true)));
+  const me = await findActiveUser(tx, actorId);
   if (me) {
     const selfHandling = await readSelfHandling(tx);
     for (const route of live.filter((r) => routeOpenTo(r, me.teamId))) {
-      const resolved = await resolveRoute(tx, route, { id: actorId, ...me }, selfHandling);
+      const resolved = await resolveRoute(tx, route, me, selfHandling);
       if (!resolved.ok) continue;
       if (resolved.self.approve) found.add(`self:${route.id}:${route.version}:approve`);
       if (resolved.self.pay) found.add(`self:${route.id}:${route.version}:pay`);

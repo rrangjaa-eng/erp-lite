@@ -15,7 +15,7 @@ import {
   users,
 } from "../../db/schema";
 import { addDays, kstDate, todayKst, type Clock } from "../time";
-import { capabilitiesOf, holdsCap, userIdsWhere } from "./access";
+import { capabilitiesByUser, holdsCap, userIdsWhere } from "./access";
 import { withoutCapability } from "./admin-apply";
 import { expireOldRequests } from "./admin-expiry";
 import type { Capability } from "./capabilities";
@@ -83,13 +83,9 @@ export async function loadRouteRefs(tx: Tx): Promise<RouteRefs> {
     sql`select role_id, capability from role_capabilities`,
   );
   const userRows = await tx.select({ id: users.id, active: users.active }).from(users);
-  const people: RouteRefs["users"] = new Map(
-    await Promise.all(
-      userRows.map(
-        async (u) =>
-          [u.id, { active: u.active, caps: await capabilitiesOf(tx, u.id) }] as const,
-      ),
-    ),
+  const held = await capabilitiesByUser(tx);
+  const people = new Map(
+    userRows.map((u) => [u.id, { active: u.active, caps: held.get(u.id)! }] as const),
   );
   const kinds = await tx.select({ id: taxKinds.id }).from(taxKinds).where(isNull(taxKinds.archivedAt));
   const categories = await tx

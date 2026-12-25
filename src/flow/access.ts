@@ -28,11 +28,31 @@ export async function capabilitiesOf(tx: Db | Tx, userId: number): Promise<Set<C
   return new Set(rows.map((r) => r.capability));
 }
 
-export async function loadActor(db: Db | Tx, userId: number): Promise<Actor> {
+/** 모든 사람의 능력. 정의는 capsOfSql 그대로다. */
+export async function capabilitiesByUser(tx: Db | Tx): Promise<Map<number, Set<Capability>>> {
+  const rows = await tx.execute<{ id: number; capability: Capability | null }>(sql`
+    select all_u.id, held.capability from ${users} all_u
+    left join lateral (${capsOfSql(sql`all_u.id`)}) held on true`);
+  const found = new Map<number, Set<Capability>>();
+  for (const { id, capability } of rows) {
+    const caps = found.get(id) ?? new Set<Capability>();
+    if (capability) caps.add(capability);
+    found.set(id, caps);
+  }
+  return found;
+}
+
+/** 활성 사용자. 없거나 비활성이면 undefined. */
+export async function findActiveUser(db: Db | Tx, userId: number) {
   const [user] = await db
-    .select({ id: users.id })
+    .select({ id: users.id, teamId: users.teamId })
     .from(users)
     .where(and(eq(users.id, userId), eq(users.active, true)));
+  return user;
+}
+
+export async function loadActor(db: Db | Tx, userId: number): Promise<Actor> {
+  const user = await findActiveUser(db, userId);
   if (!user) throw new AppError("UNAUTHENTICATED");
   return { id: user.id, caps: await capabilitiesOf(db, user.id) };
 }
