@@ -233,15 +233,19 @@ export async function transition(
   // 딸린 줄은 expenses 줄을 잠근 뒤에 쓴다.
   let write: () => PromiseLike<unknown> = async () => {};
   const extra: { paymentId?: number; payable?: Won; removedKeys?: string[] } = {};
-  // 결정의 상태 칸(status·current_seq·approved_by)은 기록 트리거가 고친다. 여기서는 version 만 올려 잠근다.
+  // 결재 기록을 넣는 행동은 상태 칸과 version 을 기록 트리거가 고친다(0001_guards). 앱은 올리지 않는다.
+  let recorded = false;
+  const record = (values: Omit<typeof approvalEvents.$inferInsert, "actorId" | "at">) => {
+    recorded = true;
+    return () => tx.insert(approvalEvents).values({ ...values, actorId: actor.id, at: now });
+  };
   const decide = (
     stepId: number,
     kind: "approved" | "rejected" | "cancelled" | "sent_back",
     comment?: string,
   ) => {
     status = e.status;
-    return () =>
-      tx.insert(approvalEvents).values({ stepId, kind, actorId: actor.id, comment, at: now });
+    return record({ stepId, kind, comment });
   };
   const required = (value: string | undefined, field: string) => {
     if (!value?.trim()) throw new AppError("COMMENT_REQUIRED", field);
@@ -327,15 +331,7 @@ export async function transition(
         sql`select ${receiverQualified(stepId, toUserId)} as ok`,
       );
       if (!found?.ok) throw new AppError("STEP_NOT_QUALIFIED", "toUserId");
-      write = () =>
-        tx.insert(approvalEvents).values({
-          stepId,
-          kind: "reassign",
-          actorId: actor.id,
-          fromActorId,
-          toActorId: toUserId,
-          at: now,
-        });
+      write = record({ stepId, kind: "reassign", fromActorId, toActorId: toUserId });
       break;
     }
     case "attach": {
@@ -379,7 +375,7 @@ export async function transition(
   const changed = status
     ? await tx
         .update(expenses)
-        .set({ ...patch, status, version, updatedAt: now })
+        .set({ ...patch, status, version: recorded ? e.version : version, updatedAt: now })
         .where(locked)
         .returning({ id: expenses.id })
     : await tx.delete(expenses).where(locked).returning({ id: expenses.id });

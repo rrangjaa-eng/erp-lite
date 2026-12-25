@@ -1,6 +1,6 @@
 {
-  "id": "66a0f41e-d6ab-44b6-b1fc-4d6cc956c1e3",
-  "prevId": "650e9fa0-f156-48b8-9239-fbe716e545a4",
+  "id": "9362f77e-4f3c-4069-9cc4-55d241a88f15",
+  "prevId": "f223a079-6cde-40d8-a7ef-d89203a2c17a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -337,6 +337,10 @@
         "approval_events_reassign_pair": {
           "name": "approval_events_reassign_pair",
           "value": "num_nonnulls(\"approval_events\".\"from_actor_id\", \"approval_events\".\"to_actor_id\") = case when \"approval_events\".\"kind\" = 'reassign' then 2 else 0 end"
+        },
+        "approval_events_reason": {
+          "name": "approval_events_reason",
+          "value": "\"approval_events\".\"kind\" not in ('rejected', 'sent_back') or coalesce(\"approval_events\".\"comment\" ~ '[^[:space:]]', false)"
         }
       },
       "isRLSEnabled": false
@@ -544,6 +548,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "has_approved": {
+          "name": "has_approved",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -1606,6 +1617,10 @@
         "payments_cancel_all_or_none": {
           "name": "payments_cancel_all_or_none",
           "value": "num_nulls(\"payments\".\"cancelled_at\", \"payments\".\"cancelled_by\", \"payments\".\"cancel_reason\") in (0, 3)"
+        },
+        "payments_cancel_reason": {
+          "name": "payments_cancel_reason",
+          "value": "\"payments\".\"cancelled_at\" is null or coalesce(\"payments\".\"cancel_reason\" ~ '[^[:space:]]', false)"
         }
       },
       "isRLSEnabled": false

@@ -103,6 +103,8 @@ const money = (name: string) => bigint(name, { mode: "number" });
 const at = (name: string) => timestamp(name, { withTimezone: true });
 /** 동시 저장을 알아채는 번호. */
 const version = () => integer().notNull().default(1);
+/** 빈칸·줄바꿈뿐이 아닌 글. NULL 은 거짓. */
+const notBlank = (column: AnyPgColumn) => sql`coalesce(${column} ~ '[^[:space:]]', false)`;
 const ref = (name: string, target: () => AnyPgColumn) =>
   integer(name).references(target);
 const inRange = (name: string, column: AnyColumn) =>
@@ -445,6 +447,8 @@ export const approvalSteps = pgTable(
     actorId: ref("actor_id", () => users.id).notNull(),
     /** 승인한 사람. 비어 있으면 끝나지 않은 단계. 승인·승인 취소 기록을 넣는 트리거만 고친다(D-043). */
     approvedBy: ref("approved_by", () => users.id),
+    /** 이 회차에 승인한 적이 있다. 취소해도 남아, 앞 단계의 승인 취소를 막는다(지출 §4-1). 승인 기록 트리거만 고친다. */
+    hasApproved: boolean("has_approved").notNull().default(false),
   },
   (t) => [
     unique("approval_steps_order").on(t.expenseId, t.round, t.seq),
@@ -478,6 +482,11 @@ export const approvalEvents = pgTable(
       "approval_events_reassign_pair",
       sql`num_nonnulls(${t.fromActorId}, ${t.toActorId}) = case when ${t.kind} = 'reassign' then 2 else 0 end`,
     ),
+    // 반려·돌려보내기 사유는 필수(지출 §4-1).
+    check(
+      "approval_events_reason",
+      sql`${t.kind} not in ('rejected', 'sent_back') or ${notBlank(t.comment)}`,
+    ),
   ],
 );
 
@@ -505,6 +514,10 @@ export const payments = pgTable(
     check(
       "payments_cancel_all_or_none",
       sql`num_nulls(${t.cancelledAt}, ${t.cancelledBy}, ${t.cancelReason}) in (0, 3)`,
+    ),
+    check(
+      "payments_cancel_reason",
+      sql`${t.cancelledAt} is null or ${notBlank(t.cancelReason)}`,
     ),
     uniqueIndex("payments_one_active")
       .on(t.expenseId)

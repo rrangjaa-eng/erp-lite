@@ -181,6 +181,7 @@ describe.each(SITUATIONS)("$name", ({ reach, legal }) => {
               stepId: steps[on - 1]!.id,
               kind,
               actorId: actorOf(who, on).id,
+              comment: "x",
               at: clock.now(),
             }),
           );

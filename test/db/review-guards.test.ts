@@ -87,7 +87,16 @@ describe("DB 지급 불변식", () => {
     actorId: number,
     kind: (typeof approvalEvents.$inferInsert)["kind"],
     more: { fromActorId?: number; toActorId?: number } = {},
-  ) => t.db.insert(approvalEvents).values({ stepId, actorId, kind, at: clock.now(), ...more });
+  ) =>
+    t.db.insert(approvalEvents).values({
+      stepId,
+      actorId,
+      kind,
+      // 사유 필수 규칙(approval_events_reason)에 먼저 걸리지 않게 늘 채운다.
+      comment: "x",
+      at: clock.now(),
+      ...more,
+    });
 
   it("비활성인 사람의 지급은 거부", async () => {
     const e = await approved();
@@ -257,6 +266,120 @@ it("일반 지급 단계는 원래 출처를 잃어도 pay 가 있으면 지급�
   await unassign(t.db, u.officer.id, u.ids.role("경영관리"));
   await t.db.insert(userRoles).values({ userId: u.officer.id, roleId: u.ids.role("관리자") });
   await e.run(await loadActor(t.db, u.officer.id), "pay");
+});
+
+describe("DB 가 앱과 같은 규칙을 지킨다", () => {
+  const insert = (
+    stepId: number,
+    actorId: number,
+    kind: (typeof approvalEvents.$inferInsert)["kind"],
+    more: Partial<typeof approvalEvents.$inferInsert> = {},
+  ) => t.db.insert(approvalEvents).values({ stepId, actorId, kind, at: clock.now(), ...more });
+  const refused = (query: PromiseLike<unknown>, message: string) =>
+    expect(query).rejects.toMatchObject({ cause: { message: expect.stringContaining(message) } });
+  const stored = async (id: number) =>
+    (await t.db.select().from(expenses).where(eq(expenses.id, id)))[0]!;
+
+  it("다음 단계가 승인했다가 취소했으면 앞 단계 승인은 직접 넣어도 취소 못 한다", async () => {
+    const e = await submitted();
+    const [first, second] = await stepsOf(e.id);
+    await insert(first!.id, u.lead.id, "approved");
+    await insert(second!.id, u.officer.id, "approved");
+    await insert(second!.id, u.officer.id, "cancelled");
+    await refused(insert(first!.id, u.lead.id, "cancelled"), "only the step actor");
+  });
+
+  it("비활성인 사람은 자기 승인을 취소 못 한다", async () => {
+    const e = await submitted();
+    const [first] = await stepsOf(e.id);
+    await insert(first!.id, u.lead.id, "approved");
+    await deactivate(t.db, u.lead.id);
+    await refused(insert(first!.id, u.lead.id, "cancelled"), "only the step actor");
+  });
+
+  it("비활성인 사람은 어떤 결정·취소·넘기기도 못 한다", async () => {
+    const e = await approved();
+    const steps = await stepsOf(e.id);
+    const payStep = steps.find((s) => s.isPay)!;
+    const open = await submitted();
+    const [first] = await stepsOf(open.id);
+    for (const actor of [u.lead, u.officer, u.admin]) await deactivate(t.db, actor.id);
+    await refused(insert(first!.id, u.lead.id, "approved"), "only the step actor");
+    await refused(insert(first!.id, u.admin.id, "rejected", { comment: "x" }), "only the step actor");
+    await refused(insert(payStep.id, u.admin.id, "sent_back", { comment: "x" }), "only the step actor");
+    await refused(
+      insert(first!.id, u.admin.id, "reassign", { fromActorId: u.lead.id, toActorId: u.other.id }),
+      "reassign needs expense.manage",
+    );
+    const [row] = await t.sql`select
+      may_cancel_payment(${e.id}, ${u.officer.id}, ${u.officer.id}) as own,
+      may_cancel_payment(${e.id}, ${u.officer.id}, ${u.admin.id}) as managed,
+      may_pay(${e.id}, 1, ${u.officer.id}) as pay`;
+    expect(row).toEqual({ own: false, managed: false, pay: false });
+  });
+
+  it.each([null, "", "  ", "\n\t"])("사유가 %j 이면 반려·돌려보내기·지급 취소를 거부", async (text) => {
+    const open = await submitted();
+    const [first] = await stepsOf(open.id);
+    const e = await approved();
+    const payStep = (await stepsOf(e.id)).find((s) => s.isPay)!;
+    const check = (query: PromiseLike<unknown>, name: string) =>
+      expect(query).rejects.toMatchObject({ cause: { constraint_name: name } });
+    const more = { comment: text };
+    await check(insert(first!.id, u.lead.id, "rejected", more), "approval_events_reason");
+    await check(insert(payStep.id, u.officer.id, "sent_back", more), "approval_events_reason");
+    expect((await stored(open.id)).status).toBe("submitted");
+    expect((await stored(e.id)).status).toBe("approved");
+    if (text === null) return;
+    await e.run(u.officer, "pay");
+    await check(
+      t.db.update(payments).set({ cancelledAt: clock.now(), cancelledBy: u.officer.id, cancelReason: text }),
+      "payments_cancel_reason",
+    );
+  });
+
+  it("상태를 바꾸는 기록은 version 을 올려, 낡은 화면의 요청은 CONFLICT", async () => {
+    // 같은 사람이 연속 두 승인 단계를 맡는다.
+    await t.db.insert(userRoles).values({ userId: u.lead.id, roleId: u.ids.role("경영관리") });
+    const e = await submitted();
+    const [first] = await stepsOf(e.id);
+    await insert(first!.id, u.lead.id, "approved");
+    expect((await stored(e.id)).version).toBe(e.version + 1);
+    await expect(e.run(u.officer, "approve")).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("기록 하나에 version 은 정확히 1 오른다(직접 넣기)", async () => {
+    const e = await submitted();
+    const steps = await stepsOf(e.id);
+    const [first] = steps;
+    const payStep = steps.find((s) => s.isPay)!;
+    let version = e.version;
+    const bumped = async (query: PromiseLike<unknown>) => {
+      await query;
+      expect((await stored(e.id)).version).toBe(++version);
+    };
+    await bumped(
+      insert(first!.id, u.admin.id, "reassign", { fromActorId: u.lead.id, toActorId: u.officer.id }),
+    );
+    await bumped(insert(first!.id, u.officer.id, "approved"));
+    await bumped(insert(first!.id, u.officer.id, "cancelled"));
+    await bumped(insert(first!.id, u.officer.id, "approved"));
+    await bumped(insert(steps[1]!.id, u.officer.id, "approved"));
+    await bumped(insert(payStep.id, u.officer.id, "sent_back", { comment: "x" }));
+  });
+
+  it("앱을 거친 결정도 version 은 정확히 1 오른다", async () => {
+    const e = await submitted();
+    const check = async () => expect((await stored(e.id)).version).toBe(e.version);
+    await e.run(u.admin, "reassign", { toUserId: u.officer.id });
+    await check();
+    await e.run(u.officer, "approve");
+    await check();
+    await e.run(u.officer, "cancel_approval");
+    await check();
+    await e.run(u.officer, "reject", { comment: "x" });
+    await check();
+  });
 });
 
 /** 잠금을 기다리는 곳이 생기거나 그 일이 끝날 때까지. */

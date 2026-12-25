@@ -8,6 +8,10 @@ LANGUAGE sql STABLE AS $$
     WHERE u.id = $1 AND u.active
 $$;
 --> statement-breakpoint
+CREATE FUNCTION is_active(integer) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND u.active)
+$$;
+--> statement-breakpoint
 -- 끝난 승인 단계: 단계의 상태 칸 approved_by 가 차 있다(승인 취소는 비운다). 정의는 여기 하나다.
 -- 기록 순서로 알아내지 않는다: 기록 번호는 잠금 전에 나와 커밋 순서와 다를 수 있다(D-043).
 CREATE FUNCTION approval_step_completed(integer) RETURNS boolean LANGUAGE sql STABLE AS $$
@@ -47,7 +51,7 @@ CREATE TRIGGER expense_round_files_append_only BEFORE UPDATE OR DELETE ON expens
 -- 지우지 못한다. 고치는 것은 결재 기록 트리거(check_decision_actor) 안에서 상태 칸(담당자·승인한 사람)만.
 CREATE FUNCTION guard_approval_step() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
-  state_columns text[] := '{actor_id,approved_by}';
+  state_columns text[] := '{actor_id,approved_by,has_approved}';
 BEGIN
   IF TG_OP = 'UPDATE' THEN
     IF pg_trigger_depth() > 1 AND to_jsonb(NEW) - state_columns = to_jsonb(OLD) - state_columns THEN
@@ -100,7 +104,7 @@ $$;
 CREATE FUNCTION check_new_step() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM lock_expense_records(NEW.expense_id);
-  IF NEW.approved_by IS NOT NULL THEN
+  IF NEW.approved_by IS NOT NULL OR NEW.has_approved THEN
     RAISE EXCEPTION 'a new step starts unapproved';
   END IF;
   IF EXISTS (SELECT 1 FROM payments p WHERE p.expense_id = NEW.expense_id AND p.round = NEW.round)
@@ -209,14 +213,16 @@ LANGUAGE sql STABLE AS $$
 $$;
 --> statement-breakpoint
 -- 그 단계에 지금 그 결정 기록을 남길 수 있는가. 누가·어느 상태에서를 여기 한 곳이 정한다(D-045).
--- 상태는 expenses 의 status·current_seq 와 단계의 approved_by 만 본다. 기록을 읽어 알아내지 않는다.
+-- 상태는 expenses 의 status·current_seq 와 단계의 approved_by·has_approved 만 본다. 기록을 읽어 알아내지 않는다.
+-- 어느 결정이든 활성인 사람만(지출 §4-6).
 --   approved  : submitted 의 지금 승인 단계, 담당자
 --   rejected  : submitted 의 지금 승인 단계, 담당자 또는 관리자(지출 §4-1)
 --   sent_back : approved 의 지급 단계, 지급 담당자 또는 관리자. 살아 있는 지급이 없을 때
---   cancelled : submitted·approved 에서 바로 앞 승인 단계, 승인한 본인. 그 회차에 지급 줄이 생긴 적 없을 때
+--   cancelled : submitted·approved 에서 바로 앞 승인 단계, 승인한 본인. 다음 단계가 이번 회차에 승인한 적
+--               없고(취소했어도 한 것), 그 회차에 지급 줄이 생긴 적 없을 때
 CREATE FUNCTION may_decide(p_step integer, p_user integer, p_kind approval_event_kind)
 RETURNS boolean LANGUAGE sql STABLE AS $$
-  SELECT coalesce((SELECT CASE p_kind
+  SELECT is_active(p_user) AND coalesce((SELECT CASE p_kind
     WHEN 'approved' THEN e.status = 'submitted' AND s.seq = e.current_seq AND NOT s.is_pay
       AND s.approved_by IS NULL AND s.actor_id = p_user AND step_qualified(s.id, p_user)
     -- 자기 건 반려는 본인 처리 담당자도 못 한다(승인 전에는 회수한다).
@@ -229,9 +235,11 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
         AND p.round = s.round AND p.cancelled_at IS NULL)
       AND (manages_expense(p_user, s.expense_id)
         OR (s.actor_id = p_user AND step_qualified(s.id, p_user)))
-    -- 지금 차례 바로 앞 단계만: 다음 차례가 승인했거나 반려했으면 더는 앞 단계가 아니다.
+    -- 지금 차례 바로 앞 단계만. 다음 단계의 반려·돌려보내기는 회차를 닫으므로 status 가 막는다.
     WHEN 'cancelled' THEN e.status IN ('submitted', 'approved') AND s.seq = e.current_seq - 1
       AND p_user = s.approved_by
+      AND NOT EXISTS (SELECT 1 FROM approval_steps n WHERE n.expense_id = s.expense_id
+        AND n.round = s.round AND n.seq = s.seq + 1 AND n.has_approved)
       AND NOT EXISTS (SELECT 1 FROM payments p
         WHERE p.expense_id = s.expense_id AND p.round = s.round)
     ELSE false END
@@ -289,7 +297,8 @@ END;
 $$;
 --> statement-breakpoint
 -- 결재 기록 하나 = 상태 변경 하나. 지출결의 줄을 잡은 뒤 확인하고, 같은 자리에서 상태 칸
--- (단계의 actor_id·approved_by, 지출결의의 status·current_seq)을 고친다. 앱은 결정의 상태를 따로 쓰지 않는다.
+-- (단계의 actor_id·approved_by·has_approved, 지출결의의 status·current_seq·version)을 고친다.
+-- 앱은 결정의 상태도 version 도 따로 쓰지 않는다(직접 넣은 기록도 낡은 화면의 요청을 CONFLICT 로 만든다).
 -- 그래서 기록과 상태가 갈라지지 않고, 같은 문장의 다음 줄과 기다리던 다른 접속은 바뀐 상태를 본다(D-043·D-045).
 -- 고친 뒤 기록이 빠지는 길은 막는다: 번호를 직접 주면(OVERRIDING SYSTEM VALUE) ON CONFLICT 로
 -- 줄이 건너뛰어질 수 있으므로 거부한다. DB 가 낸 번호는 이 접속의 currval 이고 아직 어느 줄에도 없다.
@@ -311,6 +320,7 @@ BEGIN
   IF NEW.kind = 'reassign' THEN
     PERFORM check_reassign(NEW, step);
     UPDATE approval_steps SET actor_id = NEW.to_actor_id WHERE id = NEW.step_id;
+    UPDATE expenses SET version = version + 1 WHERE id = step.expense_id;
     RETURN NEW;
   END IF;
   IF NEW.kind = 'approved' AND step.is_pay THEN
@@ -323,7 +333,7 @@ BEGIN
     RAISE EXCEPTION 'only the step actor can decide, or expense.manage on another''s expense, at the step''s turn';
   END IF;
   IF NEW.kind = 'approved' THEN
-    UPDATE approval_steps SET approved_by = NEW.actor_id WHERE id = NEW.step_id;
+    UPDATE approval_steps SET approved_by = NEW.actor_id, has_approved = true WHERE id = NEW.step_id;
     -- 지급 단계는 맨 끝이라, 다음 순번이 지급 단계면 승인이 끝난 것이다.
     UPDATE expenses SET current_seq = step.seq + 1,
         status = CASE WHEN EXISTS (SELECT 1 FROM approval_steps n WHERE n.expense_id = step.expense_id
@@ -336,6 +346,7 @@ BEGIN
   ELSE
     UPDATE expenses SET current_seq = NULL, status = 'rejected' WHERE id = step.expense_id;
   END IF;
+  UPDATE expenses SET version = version + 1 WHERE id = step.expense_id;
   RETURN NEW;
 END;
 $$;

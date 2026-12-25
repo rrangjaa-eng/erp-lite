@@ -103,15 +103,24 @@ describe("한 바퀴", () => {
     await expect(e.run(u.lead, "cancel_approval")).rejects.toMatchObject({ code: "FORBIDDEN" });
     await e.run(u.officer, "cancel_approval");
     expect(await detail(e.id)).toMatchObject({ status: "submitted", currentSeq: 2 });
-    await e.run(u.lead, "cancel_approval");
-    expect(await detail(e.id)).toMatchObject({ status: "submitted", currentSeq: 1 });
+    // 다음 단계가 이번 회차에 이미 승인했으므로, 취소했어도 앞 단계는 못 되돌린다(지출 §4-1).
+    await expect(e.run(u.lead, "cancel_approval")).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect((await detail(e.id, u.lead)).actions).not.toContain("cancel_approval");
     await expect(e.run(u.member, "withdraw")).rejects.toMatchObject({ code: "ALREADY_APPROVED" });
     expect((await detail(e.id)).events.map((x) => x.kind)).toEqual([
       "approved",
       "approved",
       "cancelled",
-      "cancelled",
     ]);
+  });
+
+  it("새 회차는 지난 회차의 다음 단계 승인과 상관없이 직전 승인을 취소한다", async () => {
+    const e = await approvedExpense();
+    await e.run(u.officer, "send_back", { reason: "계좌" });
+    await e.run(u.member, "submit");
+    await e.run(u.lead, "approve");
+    await e.run(u.lead, "cancel_approval");
+    expect(await detail(e.id)).toMatchObject({ status: "submitted", currentSeq: 1 });
   });
 
   it("회수한 초안은 다시 낼 수 있지만 지울 수 없고, 낸 적 없는 초안만 지운다", async () => {
