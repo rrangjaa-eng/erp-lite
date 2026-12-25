@@ -101,3 +101,12 @@ export function approvalState<S extends Step>(
 
 /** 결재나 지급이 남은 상태. */
 export const IN_FLIGHT = ["submitted", "approved"] as const satisfies readonly ExpenseStatus[];
+
+/** 작성자의 목록에서 그 건이 놓이는 갈래. 화면은 상태 이름 대신 이 갈래를 본다. */
+export const AUTHOR_STAGE = {
+  draft: "writing",
+  submitted: "going",
+  approved: "going",
+  rejected: "returned",
+  paid: "done",
+} as const satisfies Record<ExpenseStatus, "writing" | "going" | "returned" | "done">;

@@ -3,6 +3,7 @@ import { getDb, snapshot, type Db, type Tx } from "../../db/client";
 import { systemClock, type Clock } from "../time";
 import { AppError, result } from "./errors";
 import { attachEvidence, commit, readEvidence } from "./evidence";
+import { formOptions, myExpenses, previewExpense } from "./expense-screen";
 import * as input from "./input";
 import type { Action } from "./machine";
 import { payPreview } from "./pay";
@@ -84,6 +85,22 @@ function step<S extends z.ZodType<{ expenseId: number; version: number }>>(
 
 /** 지급 단계는 pay 능력이 있어야만 맡는다(step_qualified). */
 const pays = (actor: Actor) => actor.caps.has("pay");
+
+/** 지출 화면은 쓸 수 있는 사람만. 대상을 읽기 전에 거른다. */
+const creates = (actor: Actor) => actor.caps.has("expense.create");
+
+export const myExpensesData = read(myExpenses);
+export const expenseFormData = request(
+  input.formInput,
+  (db, actor, clock, { expenseId }) =>
+    snapshot(db, (tx) => formOptions(tx, actor, clock, expenseId)),
+  creates,
+);
+export const previewExpenseAction = request(
+  input.previewInput,
+  (db, actor, clock, data) => snapshot(db, (tx) => previewExpense(tx, actor, clock, data)),
+  creates,
+);
 
 export const createExpenseAction = action(input.expenseInput, createExpense);
 export const editAction = step("edit", input.editInput, (data) => ({

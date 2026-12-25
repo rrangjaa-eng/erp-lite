@@ -8,6 +8,9 @@ export async function createExpense(raw: unknown) {
 export async function editExpense(raw: unknown) {
   return flow.editAction(raw);
 }
+export async function previewExpense(raw: unknown) {
+  return flow.previewExpenseAction(raw);
+}
 export async function deleteExpense(raw: unknown) {
   return flow.deleteAction(raw);
 }
@@ -43,6 +46,9 @@ export async function revealAccount(raw: unknown) {
 }
 export async function attachEvidence(form: FormData) {
   return flow.attachEvidenceAction(form);
+}
+export async function reattachEvidence(raw: unknown) {
+  return flow.reattachEvidenceAction(raw);
 }
 export async function detachEvidence(raw: unknown) {
   return flow.detachEvidenceAction(raw);

@@ -46,6 +46,17 @@ export const expenseInput = z.object({
 });
 
 /** version 은 화면이 보고 있던 값. 그 사이 바뀌었으면 CONFLICT. */
+/** 내기 전 미리보기에 필요한 칸만. 낼 때와 같은 검사를 쓴다. */
+export const previewInput = expenseInput.pick({
+  supplyKrw: true,
+  taxKindId: true,
+  categoryId: true,
+  recipientCount: true,
+  evidenceDate: true,
+});
+/** 쓰기 칸에 채울 값. expenseId 가 없으면 새로 쓰기. */
+export const formInput = z.object({ expenseId: id.optional() }).default({});
+
 export const refInput = z.object({ expenseId: id, version: id });
 export const editInput = expenseInput.extend(refInput.shape);
 export const rejectInput = refInput.extend({ comment: reasonText });
