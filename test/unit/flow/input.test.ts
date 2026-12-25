@@ -5,7 +5,9 @@ import {
   parseInput,
   payInput,
   payManyInput,
+  payPreviewInput,
 } from "../../../src/flow/input";
+import { MAX_WON } from "../../../src/limits";
 import { fixedClock } from "../../helpers/clock";
 
 const valid = {
@@ -53,12 +55,64 @@ describe("지급일", () => {
   it("여러 건 지급은 1~200건", () => {
     const of = (n: number) => () =>
       parseInput(payManyInput, {
-        items: Array.from({ length: n }, () => ({ expenseId: 1, version: 1 })),
+        items: Array.from({ length: n }, () => ({ expenseId: 1, version: 1, expected })),
         payDate: "2026-12-24",
       });
     expect(of(200)).not.toThrow();
     expect(of(0)).toThrow("INVALID_INPUT (items)");
     expect(of(201)).toThrow("INVALID_INPUT (items)");
+  });
+});
+
+const expected = {
+  round: 1,
+  payDate: "2026-12-24",
+  taxKindId: 3,
+  validFrom: "2026-01-01",
+  vat: 0,
+  withholding: 33_000,
+  companyBorne: 0,
+  payable: 967_000,
+};
+
+describe("지급 예상값", () => {
+  const pay = (over: object) => () =>
+    parseInput(payInput, {
+      expenseId: 1,
+      version: 1,
+      payDate: "2026-12-24",
+      expected: { ...expected, ...over },
+    });
+
+  it.each(["vat", "withholding", "companyBorne", "payable"] as const)(
+    "%s 는 0 과 MAX_WON 은 통과, 그 밖은 거부",
+    (key) => {
+      expect(pay({ [key]: 0 })).not.toThrow();
+      expect(pay({ [key]: MAX_WON })).not.toThrow();
+      for (const bad of [-1, MAX_WON + 1, 1.5, "1,000", "", undefined]) {
+        expect(pay({ [key]: bad })).toThrow("INVALID_INPUT (expected)");
+      }
+    },
+  );
+
+  it.each([0, -1, 2_147_483_648, 1.5])("round·taxKindId %p 는 거부", (bad) => {
+    expect(pay({ round: bad })).toThrow("INVALID_INPUT (expected)");
+    expect(pay({ taxKindId: bad })).toThrow("INVALID_INPUT (expected)");
+  });
+
+  it.each(["", "2026-02-30", undefined])("날짜 %j 는 거부", (bad) => {
+    expect(pay({ validFrom: bad })).toThrow("INVALID_INPUT (expected)");
+    expect(pay({ payDate: bad })).toThrow("INVALID_INPUT (expected)");
+  });
+
+  it("미리보기는 1~200건", () => {
+    const of = (expenseIds: unknown) => () =>
+      parseInput(payPreviewInput, { expenseIds, payDate: "2026-12-24" });
+    expect(of([1])).not.toThrow();
+    expect(of(Array(200).fill(1))).not.toThrow();
+    for (const bad of [[], Array(201).fill(1), [0], [-1], [1.5], [2_147_483_648]]) {
+      expect(of(bad)).toThrow("INVALID_INPUT (expenseIds)");
+    }
   });
 });
 

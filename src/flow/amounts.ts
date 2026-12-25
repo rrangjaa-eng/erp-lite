@@ -1,7 +1,7 @@
 import type { Tx } from "../../db/client";
 import type { expenseRounds, expenses, payments } from "../../db/schema";
-import { computeTax } from "../money/tax";
-import { MoneyError, won } from "../money/types";
+import { computeTax, type TaxResult } from "../money/tax";
+import { MoneyError, won, type Won } from "../money/types";
 import { AppError } from "./errors";
 import { IN_FLIGHT } from "./machine";
 import { taxParamsOn } from "./tax-params";
@@ -25,6 +25,40 @@ export async function taxFor(tx: Tx, e: Taxed, payDate: string) {
     if (error instanceof MoneyError) throw new AppError("INVALID_INPUT", "supplyKrw");
     throw error;
   }
+}
+
+/** 담당자가 보고 확인한 지급 예상값(지출 §5-2). 지급 때 다시 셈한 것과 모두 같아야 한다. */
+export type Expected = {
+  round: number;
+  payDate: string;
+  taxKindId: number;
+  validFrom: string;
+  vat: Won;
+  withholding: Won;
+  companyBorne: Won;
+  payable: Won;
+};
+
+export const expectedOf = (
+  round: number,
+  payDate: string,
+  { taxKindId, validFrom }: { taxKindId: number; validFrom: string },
+  { vat, withholding, companyBorne, payable }: TaxResult,
+): Expected => ({
+  round,
+  payDate,
+  taxKindId,
+  validFrom,
+  vat,
+  withholding,
+  companyBorne,
+  payable,
+});
+
+/** 하나라도 다르면 AMOUNT_CHANGED. 식 글자는 비교하지 않는다. */
+export function assertExpected(expected: Expected, actual: Expected) {
+  const keys = Object.keys(actual) as (keyof Expected)[];
+  if (keys.some((key) => expected[key] !== actual[key])) throw new AppError("AMOUNT_CHANGED");
 }
 
 type Stored = Pick<

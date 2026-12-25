@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { systemClock, todayKst } from "../../src/time";
 import { openTestDb, DATABASE_URL } from "../helpers/db";
-import { sample } from "../helpers/flow";
+import { sample, expectedFor } from "../helpers/flow";
 
 const jar = new Map<string, string>();
 const setOptions: unknown[] = [];
@@ -86,10 +86,25 @@ describe("서버 행동", () => {
     const second = await a.approveAction({ expenseId, version: first.data.version });
     if (!second.ok) throw new Error(second.code);
 
-    const items = [{ expenseId, version: second.data.version }];
+    const payDate = todayKst(systemClock);
+    const expected = await expectedFor(t.db, expenseId, payDate);
+    const items = [{ expenseId, version: second.data.version, expected }];
+    // 지급 능력이 없으면 대상을 읽기 전에 막는다.
+    await login(u.member.id);
+    for (const done of [
+      a.payManyAction({ items, payDate }),
+      a.payAction({ expenseId: 999_999, version: 1, payDate, expected }),
+      a.payPreviewAction({ expenseIds: [999_999], payDate }),
+    ]) {
+      expect(await done).toEqual({ ok: false, code: "FORBIDDEN" });
+    }
+    await login(u.officer.id);
+    expect(await a.payPreviewAction({ expenseIds: [expenseId], payDate })).toMatchObject({
+      data: [{ expenseId, ok: true, expected }],
+    });
     expect(await a.payManyAction({ items, payDate: "" })).toMatchObject({ field: "payDate" });
     // 서버 행동은 진짜 시계를 쓴다. 제출도 같은 시계라 오늘 지급은 항상 범위 안이다.
-    const paid = await a.payManyAction({ items, payDate: todayKst(systemClock) });
+    const paid = await a.payManyAction({ items, payDate });
     expect(paid).toMatchObject({ ok: true, data: [{ expenseId, ok: true }] });
   });
 

@@ -1,7 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
-import { approvalSteps, expenses } from "../../db/schema";
+import { approvalSteps, expenseRounds, expenses } from "../../db/schema";
 import { loadActor } from "../../src/flow/access";
+import { expectedOf, taxFor } from "../../src/flow/amounts";
+import { currentRound } from "../../src/flow/rounds";
 import type { expenseInput } from "../../src/flow/input";
 import type { Action } from "../../src/flow/machine";
 import type { Actor } from "../../src/flow/permissions";
@@ -28,6 +30,20 @@ export const sample: ExpenseData = {
   evidenceDate: "2026-12-01",
 };
 
+/** 지급 화면이 그 지급일로 보여 줄 값. 낸 적 없으면 없다. */
+export async function expectedFor(db: Db, expenseId: number, payDate: string) {
+  return db.transaction(async (tx) => {
+    const [round] = await tx
+      .select({ round: expenseRounds })
+      .from(expenses)
+      .innerJoin(expenseRounds, currentRound)
+      .where(eq(expenses.id, expenseId));
+    if (!round) return undefined;
+    const { tax, inputs } = await taxFor(tx, round.round, payDate);
+    return expectedOf(round.round.round, payDate, inputs, tax);
+  });
+}
+
 /** 지출결의 하나를 만들고, 직전 결과의 version 으로 행동을 이어 간다. */
 export async function draft(db: Db, author: Actor, clock: Clock, data: ExpenseData = sample) {
   const made = await db.transaction((tx) => createExpense(tx, author, clock, data));
@@ -39,13 +55,12 @@ export async function draft(db: Db, author: Actor, clock: Clock, data: ExpenseDa
       return version;
     },
     async run(actor: Actor, action: Action, input: Omit<TransitionInput, "version"> = {}) {
+      // 지급일을 따로 안 주면 화면 기본값처럼 오늘(KST), 예상값은 그 날짜로 방금 본 값.
+      const given = { payDate: todayKst(clock), ...input };
+      const expected =
+        action === "pay" && given.payDate ? await expectedFor(db, id, given.payDate) : undefined;
       const done = await db.transaction((tx) =>
-        // 지급일을 따로 안 주면 화면 기본값처럼 오늘(KST).
-        transition(tx, id, action, actor, clock, {
-          payDate: todayKst(clock),
-          ...input,
-          version,
-        }),
+        transition(tx, id, action, actor, clock, { expected, ...given, version }),
       );
       version = done.version;
     },

@@ -42,9 +42,28 @@ export const cancelPaymentInput = refInput.extend({ reason: z.string().trim().ma
 export const vatInput = refInput.extend({ value: z.enum(VAT_DEDUCTIBILITY) });
 export const sendBackInput = refInput.extend({ reason: z.string().trim().max(1000) });
 export const reassignInput = refInput.extend({ toUserId: id });
-export const payInput = refInput.extend({ payDate: z.iso.date() });
+const amount = integer(0, MAX_WON).transform(won);
+/** 지급 화면이 본 예상값 묶음(지출 §5-2). */
+const expectedInput = z.object({
+  round: id,
+  payDate: z.iso.date(),
+  taxKindId: id,
+  validFrom: z.iso.date(),
+  vat: amount,
+  withholding: amount,
+  companyBorne: amount,
+  payable: amount,
+});
+export const payInput = refInput.extend({ payDate: z.iso.date(), expected: expectedInput });
 export const payManyInput = z.object({
-  items: z.array(refInput).min(1).max(LIST_ROW_LIMIT),
+  items: z
+    .array(refInput.extend({ expected: expectedInput }))
+    .min(1)
+    .max(LIST_ROW_LIMIT),
+  payDate: z.iso.date(),
+});
+export const payPreviewInput = z.object({
+  expenseIds: z.array(id).min(1).max(LIST_ROW_LIMIT),
   payDate: z.iso.date(),
 });
 export const expenseRefInput = z.object({ expenseId: id });
@@ -90,6 +109,11 @@ export function assertPayDate(
   if (!payDate || payDate < kstDate(submittedAt) || payDate > todayKst(clock)) {
     throw new AppError("INVALID_INPUT", "payDate");
   }
+}
+
+/** 아직 시작하지 않은 세율은 바뀔 수 있어 확정에 쓰지 않는다(지출 §5-2). 미래는 미리보기만. */
+export function assertRateStarted(rateDate: string, clock: Clock) {
+  if (rateDate > todayKst(clock)) throw new AppError("TAX_DATE_IN_FUTURE");
 }
 
 /** 설정 화면의 id. 화면이 숫자로 보내므로 글자는 받지 않는다. */

@@ -12,7 +12,7 @@ import { won } from "../../src/money";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb } from "../helpers/db";
 import { deactivate, dropCapability } from "../helpers/admin";
-import { approveAll, draft, KIND, sample } from "../helpers/flow";
+import { approveAll, draft, expectedFor, KIND, sample } from "../helpers/flow";
 
 const clock = fixedClock("2026-12-24T03:00:00Z");
 
@@ -193,9 +193,9 @@ describe("동시 처리", () => {
 
   it("동시에 지급하면 하나만 성공", async () => {
     const e = await approvedExpense();
-    await race((db) =>
-      db.transaction((tx) => transition(tx, e.id, "pay", u.officer, clock, { version: e.version, payDate: "2026-12-24" })),
-    );
+    const payDate = "2026-12-24";
+    const input = { version: e.version, payDate, expected: await expectedFor(t.db, e.id, payDate) };
+    await race((db) => db.transaction((tx) => transition(tx, e.id, "pay", u.officer, clock, input)));
     expect((await detail(e.id)).payments).toHaveLength(1);
   });
 
@@ -226,8 +226,13 @@ describe("날짜별 세율", () => {
     expect((await detail(e.id)).amounts).toMatchObject({ withholding: 33_000 });
 
     const later = fixedClock("2026-12-31T15:00:00Z"); // KST 2027-01-01 00:00
+    const expected = await expectedFor(t.db, e.id, "2027-01-01");
     await t.db.transaction((tx) =>
-      transition(tx, e.id, "pay", u.officer, later, { version: e.version, payDate: "2027-01-01" }),
+      transition(tx, e.id, "pay", u.officer, later, {
+        version: e.version,
+        payDate: "2027-01-01",
+        expected,
+      }),
     );
     const done = await detail(e.id);
     expect(done.rounds[0]!.withholding).toBe(33_000);

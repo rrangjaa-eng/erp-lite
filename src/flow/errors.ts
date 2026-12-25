@@ -16,6 +16,7 @@ export const ERROR_CODES = [
   "ALREADY_INSTALLED",
   "ROUTE_INVALID",
   "TAX_DATE_IN_FUTURE",
+  "AMOUNT_CHANGED",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

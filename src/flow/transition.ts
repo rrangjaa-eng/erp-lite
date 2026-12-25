@@ -12,11 +12,12 @@ import {
   VAT_DEDUCTIBILITY,
 } from "../../db/schema";
 import { EVIDENCE_MAX_FILES } from "../limits";
-import { todayKst, type Clock } from "../time";
+import type { Won } from "../money/types";
+import type { Clock } from "../time";
 import { loadActor } from "./access";
-import { taxFor } from "./amounts";
+import { assertExpected, expectedOf, taxFor, type Expected } from "./amounts";
 import { AppError } from "./errors";
-import { assertPayDate, type expenseInput } from "./input";
+import { assertPayDate, assertRateStarted, type expenseInput } from "./input";
 import { lockQualifications } from "./lock";
 import { approvalState, lookup, type Action } from "./machine";
 import {
@@ -37,6 +38,8 @@ export type TransitionInput = {
   comment?: string;
   reason?: string;
   payDate?: string;
+  /** pay: 담당자가 본 예상값 */
+  expected?: Expected;
   /** attach: 저장소에 이미 쓴 파일 */
   file?: Pick<
     typeof evidenceFiles.$inferInsert,
@@ -221,7 +224,6 @@ export async function transition(
   );
   if (e.version !== input.version) throw new AppError("CONFLICT");
   const row = lookup(e.status, action);
-  const today = todayKst(clock);
   const now = clock.now();
   const denied = can(actor, action, facts);
   if (denied) throw new AppError(denied);
@@ -230,7 +232,7 @@ export async function transition(
   let patch: Partial<typeof expenses.$inferInsert> = {};
   // 딸린 줄은 expenses 줄을 잠근 뒤에 쓴다.
   let write: () => PromiseLike<unknown> = async () => {};
-  const extra: { paymentId?: number; removedKeys?: string[] } = {};
+  const extra: { paymentId?: number; payable?: Won; removedKeys?: string[] } = {};
   // 결정의 상태 칸(status·current_seq·approved_by)은 기록 트리거가 고친다. 여기서는 version 만 올려 잠근다.
   const decide = (
     stepId: number,
@@ -284,8 +286,10 @@ export async function transition(
       const submitted = round!;
       assertPayDate(payDate, submitted.submittedAt, clock);
       const { tax, inputs } = await taxFor(tx, submitted, payDate);
-      // 아직 시작하지 않은 세율은 바뀔 수 있어 확정에 쓰지 않는다(지출 §5-2). 미래는 미리보기만.
-      if (inputs.rateDate > today) throw new AppError("TAX_DATE_IN_FUTURE");
+      assertRateStarted(inputs.rateDate, clock);
+      if (!input.expected) throw new AppError("INVALID_INPUT", "expected");
+      assertExpected(input.expected, expectedOf(submitted.round, payDate, inputs, tax));
+      extra.payable = tax.payable;
       patch = { currentSeq: null };
       write = async () => {
         const [paid] = await tx

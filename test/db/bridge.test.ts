@@ -423,13 +423,23 @@ describe("로그인", () => {
     await deactivate(t.db, who.id);
 
     const ref = { expenseId: e.id, version: attached.version };
+    const expected = {
+      round: 1,
+      payDate: "2026-12-24",
+      taxKindId: 1,
+      validFrom: "2026-01-01",
+      vat: 0,
+      withholding: 0,
+      companyBorne: 0,
+      payable: 0,
+    };
     for (const done of [
       a.devLoginAction({ userId: who.id }),
       a.createExpenseAction(sample),
       a.submitAction(ref),
       a.revealAccountAction({ expenseId: e.id }),
       a.downloadEvidenceAction({ id: row!.id }),
-      a.payManyAction({ items: [ref], payDate: "2026-12-24" }),
+      a.payManyAction({ items: [{ ...ref, expected }], payDate: "2026-12-24" }),
     ]) {
       expect(await done).toMatchObject(unauthenticated);
     }

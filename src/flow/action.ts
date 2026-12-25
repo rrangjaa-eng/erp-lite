@@ -5,6 +5,7 @@ import { AppError, result } from "./errors";
 import { attachEvidence, commit, readEvidence } from "./evidence";
 import * as input from "./input";
 import type { Action } from "./machine";
+import { payPreview } from "./pay";
 import { payMany } from "./pay-many";
 import type { Actor } from "./permissions";
 import { revealAccount } from "./queries";
@@ -57,16 +58,23 @@ function step<S extends z.ZodType<{ expenseId: number; version: number }>>(
   name: Action,
   schema: S,
   extra: (data: z.output<S>) => Omit<TransitionInput, "version"> = () => ({}),
+  allowed?: (actor: Actor) => boolean,
 ) {
-  return request(schema, (db, actor, clock, data) =>
-    commit(db, (tx) =>
-      transition(tx, data.expenseId, name, actor, clock, {
-        ...extra(data),
-        version: data.version,
-      }),
-    ),
+  return request(
+    schema,
+    (db, actor, clock, data) =>
+      commit(db, (tx) =>
+        transition(tx, data.expenseId, name, actor, clock, {
+          ...extra(data),
+          version: data.version,
+        }),
+      ),
+    allowed,
   );
 }
+
+/** 지급 단계는 pay 능력이 있어야만 맡는다(step_qualified). */
+const pays = (actor: Actor) => actor.caps.has("pay");
 
 export const createExpenseAction = action(input.expenseInput, createExpense);
 export const editAction = step("edit", input.editInput, (data) => ({
@@ -83,8 +91,18 @@ export const rejectAction = step("reject", input.rejectInput, ({ comment }) => (
 export const sendBackAction = step("send_back", input.sendBackInput, ({ reason }) => ({ reason }));
 export const reassignAction = step("reassign", input.reassignInput, ({ toUserId }) => ({ toUserId }));
 export const cancelApprovalAction = step("cancel_approval", input.refInput);
-export const payAction = step("pay", input.payInput, ({ payDate }) => ({ payDate }));
-export const payManyAction = request(input.payManyInput, payMany);
+export const payAction = step(
+  "pay",
+  input.payInput,
+  ({ payDate, expected }) => ({ payDate, expected }),
+  pays,
+);
+export const payManyAction = request(input.payManyInput, payMany, pays);
+export const payPreviewAction = request(
+  input.payPreviewInput,
+  (db, actor, clock, data) => db.transaction((tx) => payPreview(tx, actor, clock, data)),
+  pays,
+);
 export const cancelPaymentAction = step("cancel_payment", input.cancelPaymentInput, ({ reason }) => ({
   reason,
 }));

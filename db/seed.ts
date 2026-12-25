@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { loadActor } from "../src/flow/access";
 import { adminWrite, type AdminChange } from "../src/flow/admin";
 import { installUnchecked } from "../src/flow/admin-setup";
+import { payPreview } from "../src/flow/pay";
 import { createExpense, transition, type TransitionInput } from "../src/flow/transition";
 import type { Action } from "../src/flow/machine";
 import { won } from "../src/money/types";
@@ -74,7 +75,14 @@ async function expenses(db: Db, ids: Awaited<ReturnType<typeof people>>, clock: 
   await run(await make(), ids.authorId, "submit");
   const sent = await run(await make(), ids.authorId, "submit");
   const approved = await run(sent, ids.adminId, "approve");
-  await run(approved, ids.clerkId, "pay", { payDate: todayKst(clock) });
+  // 지급은 화면처럼 미리보기에서 본 값으로.
+  const clerk = await loadActor(db, ids.clerkId);
+  const payDate = todayKst(clock);
+  const [seen] = await db.transaction((tx) =>
+    payPreview(tx, clerk, clock, { expenseIds: [approved.id], payDate }),
+  );
+  if (!seen?.ok) throw new Error(`시드 지급 미리보기 실패: ${seen?.code}`);
+  await run(approved, ids.clerkId, "pay", { payDate, expected: seen.expected });
 }
 
 /**
