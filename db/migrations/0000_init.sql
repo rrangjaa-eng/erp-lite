@@ -51,7 +51,6 @@ CREATE TABLE "approval_routes" (
 	"max_supply_krw" bigint,
 	"version" integer DEFAULT 1 NOT NULL,
 	"archived_at" timestamp with time zone,
-	CONSTRAINT "approval_routes_priority" UNIQUE("document_type","priority"),
 	CONSTRAINT "approval_routes_default_unconditional" CHECK ("approval_routes"."priority" is not null or num_nonnulls("approval_routes"."min_supply_krw", "approval_routes"."max_supply_krw") = 0),
 	CONSTRAINT "approval_routes_supply_range" CHECK (coalesce("approval_routes"."min_supply_krw", 0) >= 0
         and coalesce("approval_routes"."max_supply_krw", 1000000000000000) <= 1000000000000000
@@ -212,6 +211,7 @@ CREATE TABLE "settings" (
 	"key" text NOT NULL,
 	"value" jsonb,
 	"valid_from" date NOT NULL,
+	"version" integer DEFAULT 1 NOT NULL,
 	CONSTRAINT "settings_key_valid_from_pk" PRIMARY KEY("key","valid_from")
 );
 --> statement-breakpoint
@@ -290,6 +290,7 @@ ALTER TABLE "teams" ADD CONSTRAINT "teams_lead_user_id_users_id_fk" FOREIGN KEY 
 ALTER TABLE "user_roles" ADD CONSTRAINT "user_roles_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "user_roles" ADD CONSTRAINT "user_roles_role_id_roles_id_fk" FOREIGN KEY ("role_id") REFERENCES "public"."roles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "users" ADD CONSTRAINT "users_team_id_teams_id_fk" FOREIGN KEY ("team_id") REFERENCES "public"."teams"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "approval_routes_priority" ON "approval_routes" USING btree ("document_type","priority") WHERE "approval_routes"."archived_at" is null;--> statement-breakpoint
 CREATE UNIQUE INDEX "approval_routes_one_default" ON "approval_routes" USING btree ("document_type") WHERE "approval_routes"."priority" is null and "approval_routes"."archived_at" is null;--> statement-breakpoint
 CREATE INDEX "evidence_files_expense" ON "evidence_files" USING btree ("expense_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "payments_one_active" ON "payments" USING btree ("expense_id") WHERE "payments"."cancelled_at" is null;--> statement-breakpoint

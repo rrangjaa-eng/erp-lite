@@ -99,6 +99,13 @@ describe("결재 순서", () => {
     await violates(addRoute({ priority: 2 }), "approval_routes_priority");
   });
 
+  it("보관한 순서의 우선순위는 다시 쓸 수 있다", async () => {
+    await addRoute({ priority: 2, archivedAt: clock.now() });
+    await addRoute({ priority: 2, archivedAt: clock.now() });
+    await addRoute({ priority: 2 });
+    await violates(addRoute({ priority: 2 }), "approval_routes_priority");
+  });
+
   it("기본 순서는 금액 조건을 가질 수 없다", async () => {
     await violates(
       addRoute({ priority: null, minSupplyKrw: 1 }),

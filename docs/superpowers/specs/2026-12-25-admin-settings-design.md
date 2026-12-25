@@ -89,6 +89,7 @@
 
 ### 5-1. 표 [제안]
 - `approval_routes`: id, **document_type**(enum, 지금 `expense`만), name, **priority**(int, null = 기본 순서), version, archived_at. CHECK: 기본 ⇔ priority null. unique(document_type, priority), 부분 unique(document_type) where priority null and not archived → **기본은 최대 하나**(DB). **최소 하나**는 `validateRoutes`가 저장 때 확인하고 기본 순서는 보관할 수 없다(Codex 메모). 둘이 합쳐 「정확히 하나」.
+- 우선순위 겹침 검사는 보관 안 한 순서만 본다: 부분 unique(document_type, priority) where archived_at is null (D-023).
 - 조건(모두 비면 「어떤 건이든」): `route_teams`(route_id, team_id) · `min_supply_krw`·`max_supply_krw`(이상·미만, null = 끝 없음) · `route_tax_kinds`(route_id, tax_kind_id) · `route_categories`(route_id, category_id). FK로 가리킨다(옛 N8). 기본 순서는 조건을 가질 수 없다.
 - `route_steps`: (route_id, seq) PK · is_pay · **assignee_kind**(`team_lead`·`role`·`person`) · role_id · user_id. CHECK: kind와 칸 짝. 부분 unique(route_id) where is_pay.
 

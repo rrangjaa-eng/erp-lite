@@ -178,7 +178,10 @@ export const approvalRoutes = pgTable(
     archivedAt: at("archived_at"),
   },
   (t) => [
-    unique("approval_routes_priority").on(t.documentType, t.priority),
+    // 보관한 순서의 우선순위는 다시 쓸 수 있다.
+    uniqueIndex("approval_routes_priority")
+      .on(t.documentType, t.priority)
+      .where(sql`${t.archivedAt} is null`),
     uniqueIndex("approval_routes_one_default")
       .on(t.documentType)
       .where(sql`${t.priority} is null and ${t.archivedAt} is null`),
@@ -277,6 +280,7 @@ export const settings = pgTable(
     key: text().notNull(),
     value: jsonb(),
     validFrom: date("valid_from").notNull(),
+    version: version(),
   },
   (t) => [primaryKey({ columns: [t.key, t.validFrom] })],
 );
