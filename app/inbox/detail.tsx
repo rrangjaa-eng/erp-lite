@@ -16,7 +16,10 @@ import {
 import { Amount } from "../expenses/my-list";
 import { Steps } from "../expenses/steps";
 import { failText, shortDate } from "../expenses/view";
+import { PanelHead } from "../panel-head";
+import { ReasonField } from "../reason-field";
 import type { useToast } from "../settings/list-screen";
+import { useAction } from "../use-action";
 
 type Props = {
   row: InboxRow;
@@ -31,11 +34,10 @@ const RETURNS = { reject: "반려", send_back: "돌려보내기" } as const;
 export function Detail({ row, toast, onClose, onDecided }: Props) {
   const router = useRouter();
   const [found, setFound] = useState<InboxDetail | null>(null);
-  const [message, setMessage] = useState("");
+  const { busy, message, setMessage, run: act } = useAction();
   const [asking, setAsking] = useState<"reason" | "to" | null>(null);
   const [reason, setReason] = useState("");
   const [toUserId, setToUserId] = useState("");
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -50,27 +52,14 @@ export function Detail({ row, toast, onClose, onDecided }: Props) {
     return () => {
       live = false;
     };
-  }, [row.id]);
+  }, [row.id, setMessage]);
 
-  async function run<T extends { ok: boolean; code?: string }>(
-    action: () => Promise<T>,
-    after: (done: Extract<T, { ok: true }>) => void,
-  ) {
-    setBusy(true);
-    setMessage("");
-    try {
-      const done = await action();
-      if (done.ok) {
-        after(done as Extract<T, { ok: true }>);
-        onDecided();
-      } else setMessage(failText({ code: done.code! }));
-      router.refresh();
-    } catch {
-      setMessage("연결이 끊겼어요. 다시 눌러 주세요.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  /** 결정이 끝나면 다음 건을 고른다. */
+  const run: typeof act = (action, after) =>
+    act(action, (done) => {
+      after(done);
+      onDecided();
+    });
 
   const ref = found && { expenseId: found.id, version: found.version };
   const back = found?.actions.includes("send_back") ? "send_back" : "reject";
@@ -91,11 +80,11 @@ export function Detail({ row, toast, onClose, onDecided }: Props) {
   const sendReturn = () => {
     if (asking !== "reason") return setAsking("reason");
     if (!hasText(reason)) return setMessage("사유를 적어 주세요.");
-    const act = () =>
+    const send = () =>
       back === "reject"
         ? rejectExpense({ ...ref, comment: reason })
         : sendBackExpense({ ...ref, reason });
-    void run(act, () => toast.say(`${back === "reject" ? "반려했어요" : "돌려보냈어요"}`));
+    void run(send, () => toast.say(`${back === "reject" ? "반려했어요" : "돌려보냈어요"}`));
   };
 
   const reassign = () => {
@@ -109,17 +98,11 @@ export function Detail({ row, toast, onClose, onDecided }: Props) {
 
   return (
     <div className="panel">
-      <div className="panel-head">
-        <div>
-          <p className="hint">
-            {row.docNo} · {row.authorName} · {shortDate(row.submittedOn)} 제출
-          </p>
-          <h2>{row.title}</h2>
-        </div>
-        <button type="button" className="btn close" onClick={onClose}>
-          닫기
-        </button>
-      </div>
+      <PanelHead
+        hint={`${row.docNo} · ${row.authorName} · ${shortDate(row.submittedOn)} 제출`}
+        title={row.title}
+        onClose={onClose}
+      />
 
       <div className="panel-body">
         {!found && <p className="empty">{message || "불러오고 있어요"}</p>}
@@ -180,17 +163,7 @@ export function Detail({ row, toast, onClose, onDecided }: Props) {
       {found && (
         <div className="actions decide">
           {asking === "reason" && (
-            <label className="field">
-              <span>{RETURNS[back]} 사유</span>
-              <textarea
-                className="control"
-                rows={2}
-                maxLength={1000}
-                value={reason}
-                autoFocus
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </label>
+            <ReasonField label={`${RETURNS[back]} 사유`} value={reason} onChange={setReason} />
           )}
           {asking === "to" && (
             <label className="field">
