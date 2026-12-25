@@ -1,5 +1,5 @@
 /** 지출 화면이 읽는 것: 내 지출결의 목록, 쓰기 칸에 채울 값, 내기 전 미리보기. */
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { Tx } from "../../db/client";
 import {
@@ -13,7 +13,6 @@ import {
   taxKinds,
   users,
 } from "../../db/schema";
-import { sumWon } from "../money/types";
 import { kstDate, todayKst, type Clock } from "../time";
 import { loadActor, userWithTeam } from "./access";
 import { amountsOf, taxFor } from "./amounts";
@@ -21,7 +20,7 @@ import { AppError } from "./errors";
 import { AUTHOR_STAGE } from "./machine";
 import type { previewInput } from "./input";
 import type { Actor } from "./permissions";
-import { getExpense, readShown, revealAccount } from "./queries";
+import { getExpense, readShown, revealAccount, sumText } from "./queries";
 import { readSelfHandling, resolveRoute } from "./resolve";
 import { chooseRoute, loadRoutes } from "./routes";
 import type { SourceKind } from "./route-types";
@@ -133,6 +132,31 @@ async function returns(tx: Tx, steps: readonly Step[]) {
   );
 }
 
+/** 내 것 전부의 건수·지급 합계. 목록은 행 수 상한이 있어 거기서 셈하지 않는다. */
+async function mySummary(tx: Tx, actor: Actor, month: string) {
+  const mine = eq(expenses.authorId, actor.id);
+  const statuses = await tx
+    .select({ status: expenses.status, n: count() })
+    .from(expenses)
+    .where(mine)
+    .groupBy(expenses.status);
+  const of = (stage: (typeof AUTHOR_STAGE)[keyof typeof AUTHOR_STAGE]) =>
+    statuses.reduce((sum, s) => sum + (AUTHOR_STAGE[s.status] === stage ? s.n : 0), 0);
+  const [live] = await tx
+    .select({
+      thisMonth: sql<number>`count(*) filter (where to_char(${payments.payDate}, 'YYYY-MM') = ${month})::int`,
+      total: sumText(payments.payable),
+    })
+    .from(payments)
+    .innerJoin(expenses, eq(expenses.id, payments.expenseId))
+    .where(and(mine, isNull(payments.cancelledAt)));
+  return {
+    going: of("going"),
+    returned: of("returned"),
+    paid: { count: of("done"), ...live! },
+  };
+}
+
 /** 내가 쓴 지출결의. 금액과 식은 저장된 값(지급, 없으면 낸 회차)이고 다시 셈하지 않는다. */
 export async function myExpenses(tx: Tx, who: Actor, clock: Clock) {
   const actor = await creator(tx, who);
@@ -170,15 +194,7 @@ export async function myExpenses(tx: Tx, who: Actor, clock: Clock) {
       steps: line.seals(e, stage === "done"),
     };
   });
-  const month = todayKst(clock).slice(0, 7);
-  const done = items.filter((item) => item.stage === "done");
-  const paidTotals = {
-    count: done.length,
-    thisMonth: done.filter((item) => item.paidOn?.startsWith(month)).length,
-    // 합계는 화면 경계를 십진 문자열로 넘는다(지출 §6).
-    total: String(sumWon(done.flatMap((item) => (item.payable === null ? [] : [item.payable])))),
-  };
-  return { items, paid: paidTotals };
+  return { items, ...(await mySummary(tx, actor, todayKst(clock).slice(0, 7))) };
 }
 
 export type MyScreen = Awaited<ReturnType<typeof myExpenses>>;

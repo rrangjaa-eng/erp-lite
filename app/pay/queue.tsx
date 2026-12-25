@@ -168,10 +168,12 @@ export function Queue(
   );
 }
 
-export function Paid({ rows, selection, onOpen }: ListProps & { rows: PaidRow[] }) {
+type PaidProps = ListProps & { rows: PaidRow[]; total: number };
+
+export function Paid({ rows, total, selection, onOpen }: PaidProps) {
   return (
     <section className="paid">
-      <h2>지급한 것 {rows.length}건</h2>
+      <h2>지급한 것 {total}건</h2>
       <div className="list">
         <table>
           <thead>

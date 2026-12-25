@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import type { Tx } from "../../db/client";
 import {
   evidenceFiles,
@@ -8,7 +8,6 @@ import {
   payments,
 } from "../../db/schema";
 import { LIST_ROW_LIMIT } from "../limits";
-import { sumWon } from "../money/types";
 import { loadActor } from "./access";
 import { amountsOf, storedAmounts } from "./amounts";
 import { ACTIONS, TRANSITIONS } from "./machine";
@@ -41,15 +40,26 @@ const shownAs = (actor: Actor, expense: Expense, latest: Round | undefined): Exp
   seesCurrent(actor, expense.authorId) ? expense : { ...expense, ...contentOf(latest!) };
 
 /**
+ * 화면의 합계는 행 수 상한으로 자른 목록이 아니라 SQL 로 모든 줄에서 셈한다. 상한 없는 십진 문자열(지출 §6).
+ */
+export const sumText = (column: AnyColumn) => sql<string>`coalesce(sum(${column}), 0)::text`;
+
+/**
  * 지출결의 내용(제목·금액·받는 분)을 그 사람에게 보여 줄 모습으로 읽는 한 자리(지출 §4-4).
  * 안 보이는 건은 빠지고, 지난 회차 참여자는 볼 수 있는 회차의 내용만 받는다.
  */
-export async function readShown(tx: Tx, actor: Actor, where?: SQL, limit = LIST_ROW_LIMIT) {
+export async function readShown(
+  tx: Tx,
+  actor: Actor,
+  where?: SQL,
+  limit = LIST_ROW_LIMIT,
+  order = desc(expenses.id),
+) {
   const rows = await tx
     .select()
     .from(expenses)
     .where(and(visibleTo(actor), where))
-    .orderBy(desc(expenses.id))
+    .orderBy(order)
     .limit(limit);
   const hidden = rows.filter((e) => !seesCurrent(actor, e.authorId)).map((e) => e.id);
   const rounds = await tx
@@ -91,17 +101,20 @@ export async function payQueue(tx: Tx, who: Actor) {
   const actor = await loadActor(tx, who.id);
   const where = payQueueFor(actor);
   const items = await readSubmitted(tx, where, asc(expenseRounds.payeeBank), asc(expenses.id));
-  // 합계는 화면 경계를 십진 문자열로 넘는다(지출 §6).
-  const total = (key: "vat" | "withholding" | "companyBorne" | "payable") =>
-    String(sumWon(items.map((item) => item.amounts[key])));
-  const summary = {
-    supply: String(sumWon(items.map((item) => item.supplyKrw))),
-    vat: total("vat"),
-    withholding: total("withholding"),
-    companyBorne: total("companyBorne"),
-    payable: total("payable"),
-  };
-  return { items, summary };
+  const [totals] = await tx
+    .select({
+      count: count(),
+      supply: sumText(expenseRounds.supplyKrw),
+      vat: sumText(expenseRounds.vat),
+      withholding: sumText(expenseRounds.withholding),
+      companyBorne: sumText(expenseRounds.companyBorne),
+      payable: sumText(expenseRounds.payable),
+    })
+    .from(expenses)
+    .innerJoin(expenseRounds, currentRound)
+    .where(where);
+  const { count: all, ...summary } = totals!;
+  return { items, count: all, summary };
 }
 
 type Loaded = Awaited<ReturnType<typeof loadExpense>>;

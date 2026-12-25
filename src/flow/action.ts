@@ -4,7 +4,7 @@ import { systemClock, type Clock } from "../time";
 import { AppError, result } from "./errors";
 import { attachEvidence, commit, readEvidence } from "./evidence";
 import { formOptions, myExpenses, previewExpense } from "./expense-screen";
-import { inboxDetail, inboxList } from "./inbox-screen";
+import { inboxDetail, inboxScreen } from "./inbox-screen";
 import * as input from "./input";
 import type { Action } from "./machine";
 import { payPreview } from "./pay";
@@ -102,7 +102,7 @@ export const myExpensesData = read(myExpenses);
 // 지급 권한은 payScreen 이 대상을 읽기 전에 본다.
 export const payData = read(payScreen);
 // 결재함은 내 차례인 것만 주고, 상세는 보는 범위(getExpense)가 거른다. 결재하는 능력은 따로 없다.
-export const inboxData = read(inboxList);
+export const inboxData = read(inboxScreen);
 export const inboxDetailData = request(input.expenseRefInput, (db, actor, _clock, data) =>
   snapshot(db, (tx) => inboxDetail(tx, actor, data.expenseId)),
 );

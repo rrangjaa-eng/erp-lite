@@ -3,7 +3,6 @@
 import { useState } from "react";
 import type { InboxRow } from "../../src/flow/inbox-screen";
 import { wonText } from "../../src/money/formula";
-import { sumWon } from "../../src/money/types";
 import { Steps } from "../expenses/steps";
 import { explain, shortDate } from "../expenses/view";
 import { ListScreen, RowList, useSelection, useToast, type Column } from "../settings/list-screen";
@@ -33,16 +32,15 @@ const columns: readonly Column<InboxRow>[] = [
   },
 ];
 
-export function InboxList({ rows }: { rows: InboxRow[] }) {
+export function InboxList({ rows, mine }: { rows: InboxRow[]; mine: { count: number; total: string } }) {
   const selection = useSelection<number | string>(rows[0]?.id ?? "none");
   const toast = useToast();
   // 처리해서 목록에서 빠지면 첫 건을 고른다.
   const [gone, setGone] = useState(0);
   const current = rows.find((row) => row.id === selection.selected) ?? rows[0] ?? null;
-  const mine = rows.filter((row) => row.turn === "approve");
   const first = rows[0];
 
-  const count = `내 차례 ${mine.length}건 · ${wonText(sumWon(mine.map((row) => row.payable)))}`;
+  const count = `내 차례 ${mine.count}건 · ${wonText(BigInt(mine.total))}`;
   return (
     <div className="inbox">
       <ListScreen

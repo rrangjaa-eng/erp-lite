@@ -1,8 +1,10 @@
 /** 결재함이 읽는 것: 지금 내가 정할 수 있는 건의 목록과, 고른 한 건의 상세. */
-import { asc, eq, or, sql } from "drizzle-orm";
+import { asc, count, eq, or, sql } from "drizzle-orm";
 import type { Tx } from "../../db/client";
 import {
   expenseCategories,
+  expenseRounds,
+  expenses,
   roles,
   taxKinds,
   users,
@@ -13,8 +15,10 @@ import { storedAmounts } from "./amounts";
 import { AppError } from "./errors";
 import { lines, stepLabel } from "./expense-screen";
 import { inboxFor, sendBackFor, type Actor } from "./permissions";
+import { LIST_ROW_LIMIT } from "../limits";
 import { receiverQualified } from "./qualify";
-import { getExpense, maskAccount, readShown } from "./queries";
+import { currentRound } from "./rounds";
+import { getExpense, maskAccount, readShown, sumText } from "./queries";
 
 const names = async (tx: Tx) =>
   new Map((await tx.select({ id: users.id, name: users.name }).from(users)).map((u) => [u.id, u.name]));
@@ -22,7 +26,14 @@ const names = async (tx: Tx) =>
 /** 내 차례(승인·반려)와, 승인이 끝나 내가 돌려보낼 수 있는 건. 먼저 낸 것부터. */
 export async function inboxList(tx: Tx, who: Actor) {
   const actor = await loadActor(tx, who.id);
-  const rows = (await readShown(tx, actor, or(inboxFor(actor), sendBackFor(actor)))).reverse();
+  // 상한을 넘으면 오래 기다린 것이 보여야 해서 순서는 SQL 에서 정한다.
+  const rows = await readShown(
+    tx,
+    actor,
+    or(inboxFor(actor), sendBackFor(actor)),
+    LIST_ROW_LIMIT,
+    asc(expenses.id),
+  );
   const ids = rows.map((e) => e.id);
   const line = await lines(tx, ids);
   const kinds = await tx.select().from(taxKinds);
@@ -54,6 +65,17 @@ export async function inboxList(tx: Tx, who: Actor) {
       steps: line.seals(e),
     };
   });
+}
+
+/** 결재함 화면: 목록과, 상한과 상관없는 「내 차례(승인·반려)」의 건수·합계. */
+export async function inboxScreen(tx: Tx, who: Actor) {
+  const actor = await loadActor(tx, who.id);
+  const [mine] = await tx
+    .select({ count: count(), total: sumText(expenseRounds.payable) })
+    .from(expenses)
+    .innerJoin(expenseRounds, currentRound)
+    .where(inboxFor(actor));
+  return { rows: await inboxList(tx, actor), mine: mine! };
 }
 
 export type InboxRow = Awaited<ReturnType<typeof inboxList>>[number];

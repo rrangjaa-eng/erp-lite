@@ -14,7 +14,7 @@ import { Paid, Queue } from "./queue";
 import { Checked, ready, Sums } from "./tally";
 
 export function PayList({ data }: { data: PayScreen }) {
-  const { today, queue, paid } = data;
+  const { today, queue, paid, counts } = data;
   const selection = useSelection<string>("none");
   const toast = useToast();
   const { busy, message, setMessage, run } = useAction();
@@ -117,7 +117,7 @@ export function PayList({ data }: { data: PayScreen }) {
       <div className="screen-scroll">
         <div className="title">
           <h1>지급</h1>
-          <span className="count">승인 끝 {queue.length}건 · 은행별 묶음</span>
+          <span className="count">승인 끝 {counts.queue}건 · 은행별 묶음</span>
           <label className="pay-date">
             지급일
             <input
@@ -143,7 +143,9 @@ export function PayList({ data }: { data: PayScreen }) {
             onOpen={open}
           />
         )}
-        {paid.length > 0 && <Paid rows={paid} selection={selection} onOpen={open} />}
+        {paid.length > 0 && (
+          <Paid rows={paid} total={counts.paid} selection={selection} onOpen={open} />
+        )}
       </div>
 
       <div

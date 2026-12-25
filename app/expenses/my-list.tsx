@@ -100,7 +100,7 @@ function Group({ title, note, items }: { title: string; note?: string; items: My
   );
 }
 
-export function MyList({ items, paid }: MyScreen) {
+export function MyList({ items, going: goingCount, returned: returnedCount, paid }: MyScreen) {
   const [showPaid, setShowPaid] = useState(false);
   const of = (stage: MyExpense["stage"]) => items.filter((item) => item.stage === stage);
   const returned = of("returned");
@@ -120,7 +120,7 @@ export function MyList({ items, paid }: MyScreen) {
             <div>
               <h1>내 지출결의</h1>
               <p className="lead">
-                진행 중 {going.length}건 · 돌려받은 것 {returned.length}건 · 이번 달 입금 끝{" "}
+                진행 중 {goingCount}건 · 돌려받은 것 {returnedCount}건 · 이번 달 입금 끝{" "}
                 {paid.thisMonth}건
               </p>
             </div>
