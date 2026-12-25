@@ -12,10 +12,11 @@ import {
   userRoles,
   users,
 } from "../../db/schema";
-import { seed } from "../../db/seed";
+import { demo, seed } from "../../db/seed";
 import { loadActor, loginableKeyHolders } from "../../src/flow/access";
 import { install, recover } from "../../src/flow/admin-setup";
 import { blockedList, loadRouteRefs, submittability } from "../../src/flow/blocked";
+import { myExpenses } from "../../src/flow/expense-screen";
 import { systemClock } from "../../src/time";
 import { loadRoutes, validateRoutes } from "../../src/flow/routes";
 import { deactivate } from "../helpers/admin";
@@ -156,6 +157,21 @@ describe("개발용 시드", () => {
     const rows = await t.db.select().from(expenses).orderBy(expenses.id);
     expect(rows.map((e) => e.status)).toEqual(["draft", "submitted", "paid"]);
     await expect(seed(t.db)).rejects.toMatchObject({ code: "ALREADY_INSTALLED" });
+  });
+
+  it("데모 직원의 「내 지출결의」가 갈래마다 있고 세 단계로 결재된다", async () => {
+    await seed(t.db);
+    await demo(t.db);
+    const [author] = await t.db.select().from(users).where(eq(users.name, "서민재"));
+    const actor = await loadActor(t.db, author!.id);
+    const { items, paid } = await t.db.transaction((tx) => myExpenses(tx, actor, systemClock));
+    expect(items.map((i) => i.stage).filter((s) => s === "going")).toHaveLength(6);
+    expect(items.filter((i) => i.stage === "returned").map((i) => i.payable)).toEqual([102_850]);
+    expect(paid).toMatchObject({ count: 2, total: 2_991_500 });
+    expect(items.filter((i) => i.stage === "going").map((i) => i.payable)).toEqual([
+      2_127_400, 1_600_000, 1_100_000, 295_240, 203_500, 45_980,
+    ]);
+    expect(items[0]!.steps.map((s) => s.label)).toEqual(["팀장", "경영관리", "지급"]);
   });
 
   it("「결재가 막힌 곳」에 보여 줄 줄과 스위치 기록이 있다", async () => {

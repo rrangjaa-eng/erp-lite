@@ -21,3 +21,9 @@ export function todayKst(clock: Clock): string {
 export function addDays(date: string, days: number): string {
   return isoDate(Date.parse(date) + days * 24 * 60 * 60 * 1000);
 }
+
+/** days 일 전의 같은 시각에 멈춘 시계. 개발용 데모가 지난 날짜로 낼 때 쓴다. */
+export function daysAgo(clock: Clock, days: number): Clock {
+  const at = new Date(clock.now().getTime() - days * 24 * 60 * 60 * 1000);
+  return { now: () => at };
+}

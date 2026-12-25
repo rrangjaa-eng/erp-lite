@@ -56,16 +56,27 @@ async function addTaxKinds(tx: Tx) {
   }
 }
 
-async function addDefaultRoute(tx: Tx, payRoleId: number) {
+type NewStep = Pick<typeof routeSteps.$inferInsert, "isPay" | "assigneeKind" | "roleId">;
+
+/** 지출 결재 순서 하나를 단계 차례대로 넣는다. 설치 틀과 개발용 시드가 부른다. */
+export async function addExpenseRoute(
+  tx: Tx,
+  values: { name: string; priority?: number },
+  steps: readonly NewStep[],
+) {
   const [route] = await tx
     .insert(approvalRoutes)
-    .values({ documentType: "expense", name: STARTER.routeName })
+    .values({ documentType: "expense", ...values })
     .returning();
-  await tx.insert(routeSteps).values([
-    { routeId: route!.id, seq: 1, isPay: false, assigneeKind: "team_lead" },
-    { routeId: route!.id, seq: 2, isPay: true, assigneeKind: "role", roleId: payRoleId },
-  ]);
+  await tx.insert(routeSteps).values(steps.map((s, i) => ({ ...s, routeId: route!.id, seq: i + 1 })));
+  return route!.id;
 }
+
+const addDefaultRoute = (tx: Tx, payRoleId: number) =>
+  addExpenseRoute(tx, { name: STARTER.routeName }, [
+    { isPay: false, assigneeKind: "team_lead" },
+    { isPay: true, assigneeKind: "role", roleId: payRoleId },
+  ]);
 
 /** 비밀값 확인 없이 처음 틀을 넣는다. 설치와 개발용 시드만 부른다. */
 export async function installUnchecked(tx: Tx, raw: SetupInput, now: Clock) {
