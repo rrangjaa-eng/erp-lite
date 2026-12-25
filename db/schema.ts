@@ -24,7 +24,13 @@ import type { TaxRule } from "../src/money/tax";
 
 // 값 목록의 정본. DB enum 과 TS 타입이 여기서 나온다.
 export const EXPENSE_STATUSES = ["draft", "submitted", "approved", "rejected", "paid"] as const;
-export const EVENT_KINDS = ["approved", "rejected", "cancelled"] as const;
+export const EVENT_KINDS = [
+  "approved",
+  "rejected",
+  "cancelled",
+  "sent_back",
+  "reassign",
+] as const;
 export const TAX_RULES = [
   "none",
   "vat_added",
@@ -408,18 +414,30 @@ export const approvalSteps = pgTable(
 );
 
 /** 덧붙이기만 한다. 고치거나 지우는 코드는 없다. */
-export const approvalEvents = pgTable("approval_events", {
-  id: id(),
-  stepId: integer("step_id")
-    .notNull()
-    .references(() => approvalSteps.id),
-  kind: eventEnum().notNull(),
-  actorId: integer("actor_id")
-    .notNull()
-    .references(() => users.id),
-  comment: text(),
-  at: at("at").notNull(),
-});
+export const approvalEvents = pgTable(
+  "approval_events",
+  {
+    id: id(),
+    stepId: integer("step_id")
+      .notNull()
+      .references(() => approvalSteps.id),
+    kind: eventEnum().notNull(),
+    actorId: integer("actor_id")
+      .notNull()
+      .references(() => users.id),
+    /** 담당 바꾸기(reassign) 기록의 바꾸기 전·후. 그 밖에는 비어 있다. */
+    fromActorId: ref("from_actor_id", () => users.id),
+    toActorId: ref("to_actor_id", () => users.id),
+    comment: text(),
+    at: at("at").notNull(),
+  },
+  (t) => [
+    check(
+      "approval_events_reassign_pair",
+      sql`num_nonnulls(${t.fromActorId}, ${t.toActorId}) = case when ${t.kind} = 'reassign' then 2 else 0 end`,
+    ),
+  ],
+);
 
 export const payments = pgTable(
   "payments",

@@ -21,6 +21,8 @@ export type Facts = {
   approvedInRound: boolean;
   /** 되돌릴 수 있는 승인을 한 사람 */
   undoActorId: number | null;
+  /** 이번 회차에 지급 줄이 있었는가(취소한 것 포함) */
+  payRowInRound: boolean;
   /** 살아 있는 지급을 한 사람 */
   paidBy: number | null;
 };
@@ -35,6 +37,8 @@ export function can(actor: Actor, action: Action | "view_account", f: Facts): Er
   const isAuthor = actor.id === f.authorId;
   const has = (cap: Parameters<Actor["caps"]["has"]>[0]) => actor.caps.has(cap);
   const only = (ok: boolean) => (ok ? null : "FORBIDDEN");
+  /** 지금 차례가 아니어도 막힌 건을 풀 수 있는 사람. 자기 건은 안 된다. */
+  const manages = has("expense.manage") && !isAuthor;
 
   switch (action) {
     case "edit":
@@ -54,14 +58,18 @@ export function can(actor: Actor, action: Action | "view_account", f: Facts): Er
     case "withdraw":
       return only(isAuthor) ?? (f.approvedInRound ? "ALREADY_APPROVED" : null);
     case "approve":
-    case "reject":
       return turn(actor, f.current);
+    case "reject":
+      return manages ? null : turn(actor, f.current);
+    case "send_back":
+      return manages ? null : turn(actor, f.payStep);
     case "pay":
       return turn(actor, f.payStep);
     case "cancel_approval":
-      return only(f.undoActorId === actor.id);
+      // 지급까지 갔던 회차는 결재를 거꾸로 풀지 않고 send_back 으로 새 회차를 연다.
+      return only(f.undoActorId === actor.id && !f.payRowInRound);
     case "cancel_payment":
-      return only((f.paidBy === actor.id && has("pay")) || (has("expense.manage") && !isAuthor));
+      return only((f.paidBy === actor.id && has("pay")) || manages);
     default: {
       const unknown: never = action;
       return unknown;

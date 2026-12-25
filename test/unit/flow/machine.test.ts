@@ -17,6 +17,7 @@ const ALLOWED: Record<string, string | null> = {
   "submitted cancel_approval": "submitted",
   "approved cancel_approval": "submitted",
   "approved pay": "paid",
+  "approved send_back": "rejected",
   "rejected edit": "rejected",
   "rejected submit": "submitted",
   "paid cancel_payment": "approved",

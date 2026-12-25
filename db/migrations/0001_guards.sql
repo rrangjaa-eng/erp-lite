@@ -87,15 +87,22 @@ CREATE CONSTRAINT TRIGGER expense_rounds_steps AFTER INSERT ON expense_rounds
 CREATE CONSTRAINT TRIGGER approval_steps_round_rules AFTER INSERT ON approval_steps
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_round_steps();
 --> statement-breakpoint
+-- 결정은 그 단계 담당자만. 반려·돌려보내기는 expense.manage 도 한다(막힌 건을 푸는 길).
 CREATE FUNCTION check_decision_actor() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  step approval_steps;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM approval_steps s
-      WHERE s.id = NEW.step_id AND s.actor_id = NEW.actor_id) THEN
+  SELECT * INTO step FROM approval_steps WHERE id = NEW.step_id;
+  IF step.actor_id IS DISTINCT FROM NEW.actor_id AND NOT (
+      NEW.kind IN ('rejected', 'sent_back') AND EXISTS (
+        SELECT 1 FROM user_capabilities(NEW.actor_id) c WHERE c.capability = 'expense.manage')) THEN
     RAISE EXCEPTION 'only the step actor can decide';
   END IF;
-  IF NEW.kind = 'approved'
-      AND EXISTS (SELECT 1 FROM approval_steps s WHERE s.id = NEW.step_id AND s.is_pay) THEN
+  IF NEW.kind = 'approved' AND step.is_pay THEN
     RAISE EXCEPTION 'pay step cannot be approved';
+  END IF;
+  IF NEW.kind = 'sent_back' AND NOT step.is_pay THEN
+    RAISE EXCEPTION 'only the pay step can be sent back';
   END IF;
   RETURN NEW;
 END;
@@ -130,3 +137,22 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER payments_checked BEFORE INSERT ON payments
   FOR EACH ROW EXECUTE FUNCTION check_payment();
+--> statement-breakpoint
+-- 지급 줄은 한 번 취소하는 것 말고는 고치지도 지우지도 못한다.
+CREATE FUNCTION payments_cancel_only() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  cancel_columns text[] := '{cancelled_at,cancelled_by,cancel_reason}';
+BEGIN
+  IF OLD.cancelled_at IS NOT NULL
+      OR to_jsonb(NEW) - cancel_columns IS DISTINCT FROM to_jsonb(OLD) - cancel_columns THEN
+    RAISE EXCEPTION 'payments only allow cancelling once';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER payments_cancel_only BEFORE UPDATE ON payments
+  FOR EACH ROW EXECUTE FUNCTION payments_cancel_only();
+--> statement-breakpoint
+CREATE TRIGGER payments_no_delete BEFORE DELETE ON payments
+  FOR EACH ROW EXECUTE FUNCTION deny_change();

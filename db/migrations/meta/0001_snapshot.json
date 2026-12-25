@@ -1,6 +1,6 @@
 {
-  "id": "d8a69df1-525f-4e74-9813-aed2c8f08d2e",
-  "prevId": "5ab7030e-55a5-4a2b-9ae1-7f6e76b9f625",
+  "id": "91d1f3b8-44e6-4df5-92b2-777131badca5",
+  "prevId": "18c26d2b-5cdd-412b-a2ee-786e88dc1203",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -250,6 +250,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "from_actor_id": {
+          "name": "from_actor_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "to_actor_id": {
+          "name": "to_actor_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "comment": {
           "name": "comment",
           "type": "text",
@@ -290,12 +302,43 @@
           ],
           "onUpdate": "no action",
           "onDelete": "no action"
+        },
+        "approval_events_from_actor_id_users_id_fk": {
+          "name": "approval_events_from_actor_id_users_id_fk",
+          "tableFrom": "approval_events",
+          "columnsFrom": [
+            "from_actor_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "approval_events_to_actor_id_users_id_fk": {
+          "name": "approval_events_to_actor_id_users_id_fk",
+          "tableFrom": "approval_events",
+          "columnsFrom": [
+            "to_actor_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "approval_events_reassign_pair": {
+          "name": "approval_events_reassign_pair",
+          "value": "num_nonnulls(\"approval_events\".\"from_actor_id\", \"approval_events\".\"to_actor_id\") = case when \"approval_events\".\"kind\" = 'reassign' then 2 else 0 end"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.approval_routes": {
@@ -2361,7 +2404,9 @@
       "values": [
         "approved",
         "rejected",
-        "cancelled"
+        "cancelled",
+        "sent_back",
+        "reassign"
       ]
     },
     "public.admin_request_status": {

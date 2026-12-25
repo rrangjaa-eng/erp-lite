@@ -77,8 +77,12 @@ describe("DB 지급 불변식", () => {
     });
   const refused = (query: PromiseLike<unknown>, message: string) =>
     expect(query).rejects.toMatchObject({ cause: { message: expect.stringContaining(message) } });
-  const decide = (stepId: number, actorId: number, kind: "approved" | "cancelled") =>
-    t.db.insert(approvalEvents).values({ stepId, actorId, kind, at: clock.now() });
+  const decide = (
+    stepId: number,
+    actorId: number,
+    kind: (typeof approvalEvents.$inferInsert)["kind"],
+    more: { fromActorId?: number; toActorId?: number } = {},
+  ) => t.db.insert(approvalEvents).values({ stepId, actorId, kind, at: clock.now(), ...more });
 
   it("비활성인 사람의 지급은 거부", async () => {
     const e = await approved();
@@ -96,6 +100,57 @@ describe("DB 지급 불변식", () => {
     const e = await submitted();
     const payStep = (await stepsOf(e.id)).find((s) => s.isPay)!;
     await refused(decide(payStep.id, payStep.actorId, "approved"), "pay step cannot be approved");
+  });
+
+  it("결정 기록: 관리자 아닌 남이 rejected 를 넣으면 거부, 관리자는 된다", async () => {
+    const e = await submitted();
+    const [first] = await stepsOf(e.id);
+    await refused(decide(first!.id, u.other.id, "rejected"), "only the step actor");
+    await refused(decide(first!.id, u.admin.id, "approved"), "only the step actor");
+    await refused(decide(first!.id, u.admin.id, "cancelled"), "only the step actor");
+    await decide(first!.id, u.admin.id, "rejected");
+  });
+
+  it("결정 기록: 승인 단계에 sent_back 을 넣으면 거부", async () => {
+    const e = await approved();
+    const steps = await stepsOf(e.id);
+    const payStep = steps.find((s) => s.isPay)!;
+    await refused(decide(steps[0]!.id, steps[0]!.actorId, "sent_back"), "only the pay step");
+    await refused(decide(payStep.id, u.other.id, "sent_back"), "only the step actor");
+    await decide(payStep.id, u.admin.id, "sent_back");
+  });
+
+  it("reassign 이 아닌 기록에 from/to 가 있으면 거부", async () => {
+    const e = await submitted();
+    const [first] = await stepsOf(e.id);
+    for (const more of [
+      { fromActorId: u.lead.id },
+      { toActorId: u.lead.id },
+      { fromActorId: u.lead.id, toActorId: u.other.id },
+    ]) {
+      await expect(decide(first!.id, first!.actorId, "approved", more)).rejects.toMatchObject({
+        cause: { constraint_name: "approval_events_reassign_pair" },
+      });
+    }
+  });
+
+  it("payments: 금액·지급자 칸 UPDATE 는 거부, 취소 세 칸은 한 번만", async () => {
+    const e = await approved();
+    await pay(e.id);
+    const set = (patch: Partial<typeof payments.$inferInsert>) =>
+      t.db.update(payments).set(patch).where(eq(payments.expenseId, e.id));
+    const cancel = { cancelledAt: clock.now(), cancelledBy: u.admin.id, cancelReason: "x" };
+    await refused(set({ payable: 2 }), "only allow cancelling once");
+    await refused(set({ paidBy: u.admin.id }), "only allow cancelling once");
+    await refused(set({ ...cancel, payDate: TOMORROW }), "only allow cancelling once");
+    await set(cancel);
+    await refused(set({ cancelReason: "y" }), "only allow cancelling once");
+  });
+
+  it("payments 줄은 지울 수 없다", async () => {
+    const e = await approved();
+    await pay(e.id);
+    await refused(t.db.delete(payments), "append-only");
   });
 
   it("취소한 승인만 있는 회차는 지급할 수 없다", async () => {

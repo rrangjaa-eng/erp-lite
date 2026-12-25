@@ -60,8 +60,7 @@ describe("계좌", () => {
     const e = await approved();
     await e.run(u.officer, "pay");
     await e.run(u.officer, "cancel_payment", { reason: "계좌 오류" });
-    await e.run(u.officer, "cancel_approval");
-    await e.run(u.officer, "reject", { comment: "계좌 확인" });
+    await e.run(u.officer, "send_back", { reason: "계좌 확인" });
     await e.run(u.member, "edit", {
       data: { ...sample, payeeBank: "신한은행", payeeAccountNo: "999999990000" },
     });

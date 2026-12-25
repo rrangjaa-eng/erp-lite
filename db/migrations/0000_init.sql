@@ -2,7 +2,7 @@ CREATE TYPE "public"."admin_event_kind" AS ENUM('user', 'team', 'role', 'grant',
 CREATE TYPE "public"."assignee_kind" AS ENUM('team_lead', 'role', 'person');--> statement-breakpoint
 CREATE TYPE "public"."capability" AS ENUM('expense.create', 'expense.view_all', 'expense.view_account', 'expense.manage', 'expense.backup_approve', 'pay', 'settings.people', 'settings.roles', 'settings.routes', 'settings.tax');--> statement-breakpoint
 CREATE TYPE "public"."document_type" AS ENUM('expense');--> statement-breakpoint
-CREATE TYPE "public"."approval_event_kind" AS ENUM('approved', 'rejected', 'cancelled');--> statement-breakpoint
+CREATE TYPE "public"."approval_event_kind" AS ENUM('approved', 'rejected', 'cancelled', 'sent_back', 'reassign');--> statement-breakpoint
 CREATE TYPE "public"."admin_request_status" AS ENUM('pending', 'approved', 'rejected', 'expired');--> statement-breakpoint
 CREATE TYPE "public"."source_kind" AS ENUM('team_lead', 'role', 'person', 'backup', 'pay_fallback', 'self');--> statement-breakpoint
 CREATE TYPE "public"."expense_status" AS ENUM('draft', 'submitted', 'approved', 'rejected', 'paid');--> statement-breakpoint
@@ -38,8 +38,11 @@ CREATE TABLE "approval_events" (
 	"step_id" integer NOT NULL,
 	"kind" "approval_event_kind" NOT NULL,
 	"actor_id" integer NOT NULL,
+	"from_actor_id" integer,
+	"to_actor_id" integer,
 	"comment" text,
-	"at" timestamp with time zone NOT NULL
+	"at" timestamp with time zone NOT NULL,
+	CONSTRAINT "approval_events_reassign_pair" CHECK (num_nonnulls("approval_events"."from_actor_id", "approval_events"."to_actor_id") = case when "approval_events"."kind" = 'reassign' then 2 else 0 end)
 );
 --> statement-breakpoint
 CREATE TABLE "approval_routes" (
@@ -283,6 +286,8 @@ ALTER TABLE "admin_change_requests" ADD CONSTRAINT "admin_change_requests_decide
 ALTER TABLE "admin_events" ADD CONSTRAINT "admin_events_actor_id_users_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "approval_events" ADD CONSTRAINT "approval_events_step_id_approval_steps_id_fk" FOREIGN KEY ("step_id") REFERENCES "public"."approval_steps"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "approval_events" ADD CONSTRAINT "approval_events_actor_id_users_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "approval_events" ADD CONSTRAINT "approval_events_from_actor_id_users_id_fk" FOREIGN KEY ("from_actor_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "approval_events" ADD CONSTRAINT "approval_events_to_actor_id_users_id_fk" FOREIGN KEY ("to_actor_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "approval_steps" ADD CONSTRAINT "approval_steps_source_team_id_teams_id_fk" FOREIGN KEY ("source_team_id") REFERENCES "public"."teams"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "approval_steps" ADD CONSTRAINT "approval_steps_source_role_id_roles_id_fk" FOREIGN KEY ("source_role_id") REFERENCES "public"."roles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "approval_steps" ADD CONSTRAINT "approval_steps_source_user_id_users_id_fk" FOREIGN KEY ("source_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

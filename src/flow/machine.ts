@@ -11,6 +11,7 @@ export const ACTIONS = [
   "cancel_approval",
   "pay",
   "cancel_payment",
+  "send_back",
   "attach",
   "detach",
 ] as const;
@@ -45,6 +46,7 @@ export const TRANSITIONS: Record<ExpenseStatus, Partial<Record<Action, Row>>> = 
   approved: {
     cancel_approval: { next: "submitted" },
     pay: { next: "paid", undo: "cancel_payment" },
+    send_back: { next: "rejected" },
   },
   rejected: {
     edit: { next: "rejected" },

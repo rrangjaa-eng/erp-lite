@@ -16,6 +16,7 @@ const facts = (over: Partial<Facts> = {}): Facts => ({
   payStep: null,
   approvedInRound: false,
   undoActorId: null,
+  payRowInRound: false,
   paidBy: null,
   ...over,
 });
@@ -42,9 +43,12 @@ describe("can()", () => {
     expect(can(author, "withdraw", facts({ approvedInRound: true }))).toBe("ALREADY_APPROVED");
   });
 
-  it.each(["approve", "reject"] as const)("%s 는 지금 차례의 자격 있는 담당자만", (action) => {
+  it.each([
+    ["approve", [author, payer, manager]],
+    ["reject", [author, payer]],
+  ] as const)("%s 는 지금 차례의 자격 있는 담당자만", (action, others) => {
     expect(can(lead, action, facts())).toBeNull();
-    for (const other of [author, payer, manager]) {
+    for (const other of others) {
       expect(can(other, action, facts())).toBe("FORBIDDEN");
     }
     const lost = facts({ current: { stepId: 1, actorId: lead.id, qualified: false } });
@@ -65,6 +69,26 @@ describe("can()", () => {
     expect(can(lead, "cancel_approval", facts({ undoActorId: lead.id }))).toBeNull();
     expect(can(payer, "cancel_approval", facts({ undoActorId: lead.id }))).toBe("FORBIDDEN");
     expect(can(lead, "cancel_approval", facts())).toBe("FORBIDDEN");
+  });
+
+  it.each([
+    ["reject", facts()],
+    ["send_back", paying()],
+  ] as const)("%s 는 작성자 아닌 expense.manage 도 할 수 있다", (action, f) => {
+    expect(can(manager, action, f)).toBeNull();
+    expect(can(manager, action, { ...f, authorId: manager.id })).toBe("FORBIDDEN");
+  });
+
+  it("send_back 은 지급 단계의 자격 있는 담당자(manage 없이)", () => {
+    expect(can(payer, "send_back", paying())).toBeNull();
+    for (const other of [author, lead]) expect(can(other, "send_back", paying())).toBe("FORBIDDEN");
+    const lost = paying({ payStep: { actorId: payer.id, qualified: false } });
+    expect(can(payer, "send_back", lost)).toBe("STEP_NOT_QUALIFIED");
+  });
+
+  it("이번 회차에 지급 줄이 있으면 승인 취소를 못 한다", () => {
+    const f = paying({ undoActorId: lead.id, payRowInRound: true });
+    expect(can(lead, "cancel_approval", f)).toBe("FORBIDDEN");
   });
 
   it("지급 취소는 지급한 사람(지금 pay) 또는 작성자 아닌 manage", () => {

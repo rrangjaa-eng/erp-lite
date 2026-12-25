@@ -8,8 +8,8 @@ import { createExpense, transition } from "../../src/flow/transition";
 import { won } from "../../src/money";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb } from "../helpers/db";
-import { dropCapability } from "../helpers/admin";
-import { draft, KIND, sample } from "../helpers/flow";
+import { deactivate, dropCapability } from "../helpers/admin";
+import { approveAll, draft, KIND, sample } from "../helpers/flow";
 
 const clock = fixedClock("2026-12-24T03:00:00Z");
 
@@ -325,5 +325,89 @@ describe("승인 뒤 지금 차례는 지급 단계", () => {
     expect(await compare()).toEqual([waiting.id]);
     await dropCapability(t.db, u.ids.role("경영관리"), "pay");
     expect(await compare()).toEqual([]);
+  });
+});
+
+describe("돌려보내기와 관리자 반려", () => {
+  async function approved(author: Actor) {
+    const e = await draft(t.db, author, clock);
+    await e.run(author, "submit");
+    await approveAll(t.db, e);
+    return e;
+  }
+
+  it("승인 뒤 지급 담당자가 사유를 적어 돌려보내면 rejected, 작성자가 고쳐 2회차로 낸다", async () => {
+    const e = await approvedExpense();
+    expect((await detail(e.id, u.officer)).actions).toContain("send_back");
+    await e.run(u.officer, "send_back", { reason: "계좌 확인" });
+    const back = await detail(e.id);
+    expect(back).toMatchObject({ status: "rejected", currentSeq: null });
+    expect(back.events.map((x) => x.kind)).toEqual(["approved", "approved", "sent_back"]);
+    expect(back.events.at(-1)).toMatchObject({
+      stepId: back.steps.find((s) => s.isPay)!.id,
+      actorId: u.officer.id,
+      comment: "계좌 확인",
+    });
+    await e.run(u.member, "edit", { data: { ...sample, payeeAccountNo: "999999990000" } });
+    await e.run(u.member, "submit");
+    expect(await detail(e.id)).toMatchObject({ status: "submitted", round: 2, currentSeq: 1 });
+    expect((await detail(e.id)).steps.filter((s) => s.round === 2)).toHaveLength(3);
+  });
+
+  it.each(["", "   ", undefined])("send_back 사유 %o 는 COMMENT_REQUIRED", async (reason) => {
+    const e = await approvedExpense();
+    await expect(e.run(u.officer, "send_back", { reason })).rejects.toMatchObject({
+      code: "COMMENT_REQUIRED",
+      field: "reason",
+    });
+    expect((await detail(e.id)).status).toBe("approved");
+  });
+
+  it("expense.manage(작성자 아님)는 막힌 건을 반려·돌려보낼 수 있다", async () => {
+    const going = await make();
+    await going.run(u.member, "submit");
+    const waiting = await approvedExpense();
+    await deactivate(t.db, u.lead.id);
+    await deactivate(t.db, u.officer.id);
+    await going.run(u.admin, "reject", { comment: "담당자 없음" });
+    await waiting.run(u.admin, "send_back", { reason: "담당자 없음" });
+    for (const e of [going, waiting]) {
+      const done = await detail(e.id);
+      expect(done.status).toBe("rejected");
+      expect(done.events.at(-1)?.actorId).toBe(u.admin.id);
+    }
+  });
+
+  it("expense.manage 라도 자기 건은 반려·돌려보내기를 못 한다", async () => {
+    const going = await draft(t.db, u.admin, clock);
+    await going.run(u.admin, "submit");
+    await expect(going.run(u.admin, "reject", { comment: "취소" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    const waiting = await approved(u.admin);
+    await expect(waiting.run(u.admin, "send_back", { reason: "취소" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  });
+
+  it("지급 취소 뒤에는 승인 취소가 안 되고 send_back 은 된다", async () => {
+    const e = await approvedExpense();
+    await e.run(u.officer, "pay");
+    await e.run(u.officer, "cancel_payment", { reason: "계좌 오류" });
+    expect((await detail(e.id, u.officer)).actions).not.toContain("cancel_approval");
+    await expect(e.run(u.officer, "cancel_approval")).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await e.run(u.officer, "send_back", { reason: "계좌 오류" });
+    expect((await detail(e.id)).status).toBe("rejected");
+  });
+
+  it("지난 회차의 지급 줄은 새 회차의 승인 취소를 막지 않는다", async () => {
+    const e = await approvedExpense();
+    await e.run(u.officer, "pay");
+    await e.run(u.officer, "cancel_payment", { reason: "계좌 오류" });
+    await e.run(u.officer, "send_back", { reason: "계좌 오류" });
+    await e.run(u.member, "submit");
+    await approveAll(t.db, e);
+    await e.run(u.officer, "cancel_approval");
+    expect((await detail(e.id)).status).toBe("submitted");
   });
 });

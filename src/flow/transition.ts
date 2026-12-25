@@ -82,10 +82,14 @@ export async function loadExpense(tx: Tx, who: Actor, expenseId: number) {
     .from(approvalEvents)
     .where(inArray(approvalEvents.stepId, stepIds))
     .orderBy(asc(approvalEvents.id));
-  const [live] = await tx
-    .select({ paidBy: payments.paidBy })
+  const paid = await tx
+    .select({
+      round: payments.round,
+      paidBy: payments.paidBy,
+      cancelledAt: payments.cancelledAt,
+    })
     .from(payments)
-    .where(and(eq(payments.expenseId, expenseId), isNull(payments.cancelledAt)));
+    .where(eq(payments.expenseId, expenseId));
   const qualified = await tx
     .select({ id: approvalSteps.id })
     .from(approvalSteps)
@@ -112,7 +116,8 @@ export async function loadExpense(tx: Tx, who: Actor, expenseId: number) {
     payStep: turn(state.payStep),
     approvedInRound: state.approvedInRound,
     undoActorId: state.undo?.actorId ?? null,
-    paidBy: live ? live.paidBy : null,
+    payRowInRound: paid.some((p) => p.round === expense.round),
+    paidBy: paid.find((p) => !p.cancelledAt)?.paidBy ?? null,
   };
   const round = rounds.find((r) => r.round === expense.round);
   return { actor, expense, round, rounds, steps, events, roundSteps, state, facts };
@@ -169,7 +174,7 @@ export async function transition(
   // 딸린 줄은 expenses 줄을 잠근 뒤에 쓴다.
   let write: () => PromiseLike<unknown> = async () => {};
   const extra: { paymentId?: number; removedKeys?: string[] } = {};
-  const event = (seq: number, kind: "approved" | "rejected" | "cancelled", comment?: string) => {
+  const event = (seq: number, kind: "approved" | "rejected" | "cancelled" | "sent_back", comment?: string) => {
     const stepId = roundSteps.find((s) => s.seq === seq)!.id;
     return () =>
       tx.insert(approvalEvents).values({ stepId, kind, actorId: actor.id, comment, at: now });
@@ -207,6 +212,10 @@ export async function transition(
     case "reject":
       patch = { currentSeq: null };
       write = event(state.current!.seq, "rejected", required(input.comment, "comment"));
+      break;
+    case "send_back":
+      patch = { currentSeq: null };
+      write = event(state.current!.seq, "sent_back", required(input.reason, "reason"));
       break;
     case "cancel_approval":
       patch = { currentSeq: state.undo!.seq };
