@@ -124,16 +124,16 @@ export function stepQualified(
     and ${selfSwitchOn}
     and case when ${step.isPay} then not exists (${others("pay")})
       else not exists (${others("approve")}) end)`;
-  // 남이 담당: 본인 처리 단계를 넘겨받았으면 「맡을 다른 사람」, 아니면 원래 출처.
-  const other = sql`(${isActive(who)} and ${payCap} and case ${step.sourceKind}
-    when 'self' then case when ${step.isPay} then ${who} in (${others("pay")})
-      else ${who} in (${others("approve")}) end
-    when 'team_lead' then ${source("team_lead")}
-    when 'role' then ${source("role")}
-    when 'person' then ${source("person")}
-    when 'backup' then ${source("backup")}
-    when 'pay_fallback' then ${source("pay_fallback")}
-    else false end)`;
+  // 남이 담당: 지급은 pay 만 본다. 승인은 본인 처리 단계를 넘겨받았으면 「맡을 다른 사람」, 아니면 원래 출처.
+  const other = sql`(${isActive(who)} and case when ${step.isPay} then ${holdsCap(who, "pay")}
+    else case ${step.sourceKind}
+      when 'self' then ${who} in (${others("approve")})
+      when 'team_lead' then ${source("team_lead")}
+      when 'role' then ${source("role")}
+      when 'person' then ${source("person")}
+      when 'backup' then ${source("backup")}
+      else false end
+    end)`;
 
   return sql<boolean>`coalesce(case when ${who} = ${e.authorId} then ${own} else ${other} end, false)`;
 }
