@@ -1,0 +1,60 @@
+/* erp-lite 디자인 토큰 (12/25 확정 색: 조금 연한 원색 노랑 + 연한 살구(12/25 03:15 KST 복숭아에서 바꿈) + 빨간 도장, 하늘색 없음)
+   2단: 원시 값(--raw-*)은 이 파일 안에서만, 부품은 역할 이름(--*)만 쓴다.
+   느낌: 포근하고 사랑스럽게 — 둥근 모서리, 따뜻한 바탕, 부드러운 그림자, 해요체.
+   단, 금액·세금·오류·반려는 귀여움보다 분명함이 먼저, 장식으로 한 화면 건수를 줄이지 않는다. */
+:root{
+  /* 원시 색 */
+  --raw-yellow:#ffed5c; --raw-yellow-200:#fff49a; --raw-yellow-100:#fff9cc; --raw-yellow-50:#fffde9; /* 12/25 사용자: 원색 노랑을 조금 연하게(옛 #FFE600) */
+  --raw-apricot-300:#ead8c5; --raw-apricot-200:#f6e9db; --raw-apricot-150:#fcf4e9; --raw-apricot-100:#fff5ea;
+  --raw-apricot-50:#fff9f4; --raw-apricot-25:#fffcf9; --raw-cream:#fffefd;
+  --raw-cocoa-900:#3a2918; --raw-cocoa-700:#4e4032; --raw-cocoa-500:#736150; --raw-cocoa-400:#796655;
+  --raw-cocoa-600:#7a5832; --raw-brown-top:#6b4422;
+  --raw-red:#c62f3a; --raw-red-700:#9c2429; --raw-red-200:#f2c5c7; --raw-red-50:#fdf3f3;
+  --raw-plum:#8a3f9e; --raw-navy:#2c4a8f; --raw-green:#14532d; --raw-amber-text:#a14c0b;
+
+  /* 역할: 바탕·선·글자 */
+  --bg-page:var(--raw-cream);          /* 본문 바탕 */
+  --bg-soft:var(--raw-apricot-25);       /* 거르개·표 머리 */
+  --bg-softer:var(--raw-apricot-50);     /* 묶음 줄·바닥 줄 */
+  --bg-top:var(--raw-apricot-100);       /* 맨 위 줄·폰 머리 */
+  --line:var(--raw-apricot-200); --line-strong:var(--raw-apricot-300); --line-faint:var(--raw-apricot-150);
+  --text:var(--raw-cocoa-900); --text-2:var(--raw-cocoa-700); --text-muted:var(--raw-cocoa-500);
+  --text-top:var(--raw-brown-top);
+  --accent:var(--raw-cocoa-600);       /* 체크·링크 */
+
+  /* 역할: 노랑 포인트(지금 메뉴·주 버튼·고른 줄) */
+  --point:var(--raw-yellow); --point-text:var(--raw-cocoa-900);
+  --row-current:var(--raw-yellow-100); --row-selected:var(--raw-yellow-50);
+  --focus-ring:0 0 0 3px var(--raw-yellow-200);
+
+  /* 역할: 상태(글자와 늘 함께, 색만으로 말하지 않음) */
+  --st-draft:var(--raw-cocoa-500); --st-progress:var(--raw-plum); --st-payable:var(--raw-navy);
+  --st-paid:var(--raw-green); --st-rejected:var(--raw-red);
+  --stamp:var(--raw-red); --danger:var(--raw-red); --danger-bg:var(--raw-red-50); --danger-line:var(--raw-red-200);
+
+  /* 모서리 — 둥글게, 단 표 줄은 각지게 두어 촘촘함 유지 */
+  --radius-xs:6px;   /* 배지 안 작은 칩, 키보드 글쇠 */
+  --radius-sm:10px;  /* 입력 칸·버튼 */
+  --radius-md:14px;  /* 카드·패널·표 테두리 */
+  --radius-lg:20px;  /* 알림 창·폰 시트 */
+  --radius-pill:999px; /* 상태 배지·지금 메뉴·체크 표시 둥근 꼴 */
+
+  /* 그림자 — 따뜻한 갈색 기운, 아주 얕게 */
+  --shadow-1:0 1px 2px rgba(122,88,50,.06),0 1px 1px rgba(122,88,50,.04);
+  --shadow-2:0 6px 18px rgba(122,88,50,.10),0 2px 4px rgba(122,88,50,.06);
+  --shadow-pop:0 14px 40px rgba(122,88,50,.18);
+
+  /* 글자 — 제목·본문 모두 Pretendard(확정 12/25 03:27 KST), 숫자는 고정폭 */
+  --font:"Pretendard Variable",Pretendard,system-ui,sans-serif;
+  --fs-xs:11px; --fs-sm:12px; --fs-md:13.5px; --fs-base:14px; --fs-lg:16px; --fs-xl:18px; --fs-2xl:22px; --fs-amount:26px;
+  --fw-regular:500; --fw-bold:700; --fw-heavy:800;
+
+  /* 간격·높이 — 표 줄 높이는 효율 기준이라 장식으로 늘리지 않는다 */
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px;
+  --row-h:44px; --control-h:38px; --control-h-touch:48px; --top-h:52px;
+
+  /* 움직임 — 도장 찍힘: 커졌다가 살짝 눌리며 자리 잡음. 움직임 줄이기 설정이면 없음 */
+  --ease-soft:cubic-bezier(.2,.9,.3,1.2);
+  --dur-fast:120ms; --dur-stamp:260ms; --dur-toast:5s;
+}
+@media (prefers-reduced-motion:reduce){:root{--dur-fast:0ms;--dur-stamp:0ms}}

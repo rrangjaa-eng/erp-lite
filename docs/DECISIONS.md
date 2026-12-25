@@ -29,3 +29,4 @@
 - D-027 (2026-12-25) 낼 때마다 `expense_rounds`·`expense_round_files`에 덧붙이기만 하는 사본을 남기고, 승인·지급은 그 회차를 읽는다. 지급 계좌 사본은 두지 않는다(회차에 있음). 낸 적 있는 증빙은 지우지 않고 다음 회차에서만 뺀다(D-019를 대신한다).
 - D-028 (2026-12-25) 본인 처리는 회사가 스위치를 켰고 맡을 다른 사람이 없을 때만. 낼 때 정하고 행동할 때 다시 확인하며 DB 트리거도 지킨다.
 - D-029 (2026-12-25) 처음 설치·잠김 복구는 `pnpm admin:install`·`admin:recover`(서버의 `INSTALL_SECRET`을 입력으로 확인). 처음 틀은 `src/flow/starter.ts`.
+- D-030 (2026-12-25) 화면 값의 정본은 `docs/design/tokens.css`, 규칙은 `docs/design/SYSTEM.md`. 글꼴 파일 위치는 `app/globals.css`의 `@font-face` 한 곳(`/fonts/PretendardVariable.woff2`). 글꼴 파일을 저장소에 넣을지는 사용자 결정 대기.
