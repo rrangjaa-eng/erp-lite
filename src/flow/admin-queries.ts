@@ -41,13 +41,13 @@ export async function listPeople(tx: Tx, actor: Actor) {
   });
 }
 
+export const teamNames = (tx: Tx) =>
+  tx.select({ id: teams.id, name: teams.name }).from(teams).orderBy(asc(teams.id));
+
 /** 「사람」 화면 한 번에 필요한 것. */
 export async function peopleScreen(tx: Tx, actor: Actor) {
   const people = await listPeople(tx, actor);
-  const teamRows = await tx
-    .select({ id: teams.id, name: teams.name })
-    .from(teams)
-    .orderBy(asc(teams.id));
+  const teamRows = await teamNames(tx);
   const roleRows = await tx
     .select({ id: roles.id, name: roles.name })
     .from(roles)
@@ -68,3 +68,36 @@ export async function peopleScreen(tx: Tx, actor: Actor) {
 
 export type PeopleScreen = Awaited<ReturnType<typeof peopleScreen>>;
 export type Person = PeopleScreen["people"][number];
+
+/** 이름을 붙이거나 고를 때 쓰는 모든 사람. */
+export const everyone = (tx: Tx) =>
+  tx
+    .select({ id: users.id, name: users.name, active: users.active, teamId: users.teamId })
+    .from(users)
+    .orderBy(asc(users.id));
+
+/** 「팀·팀장」 화면 한 번에 필요한 것. 팀장은 활성인 사람 중에서 고른다. */
+export async function teamsScreen(tx: Tx, actor: Actor) {
+  if (!adminNav(actor).teams) throw new AppError("FORBIDDEN");
+  const people = await everyone(tx);
+  const rows = await tx
+    .select({
+      id: teams.id,
+      name: teams.name,
+      leadUserId: teams.leadUserId,
+      version: teams.version,
+    })
+    .from(teams)
+    .orderBy(asc(teams.id));
+  return {
+    teams: rows.map((team) => ({
+      ...team,
+      leadName: people.find((p) => p.id === team.leadUserId)?.name ?? null,
+      members: people.filter((p) => p.teamId === team.id).length,
+    })),
+    people: people.map(({ id, name, active }) => ({ id, name, active })),
+  };
+}
+
+export type TeamsScreen = Awaited<ReturnType<typeof teamsScreen>>;
+export type Team = TeamsScreen["teams"][number];

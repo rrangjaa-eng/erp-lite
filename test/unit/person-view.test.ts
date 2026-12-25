@@ -7,6 +7,7 @@ const empty = {
   cannotSubmit: [],
   stepsToReassign: [],
   teamLeadEmptied: [],
+  selfHandled: [],
   selfGrowth: false,
   needsApproval: false,
   lastKeyLost: false,

@@ -11,6 +11,9 @@ export function kstDate(at: Date): string {
   return isoDate(at.getTime() + KST_OFFSET_MS);
 }
 
+/** 화면이 받은 글자 시각(ISO)의 한국 날짜. */
+export const kstDateOf = (iso: string) => isoDate(Date.parse(iso) + KST_OFFSET_MS);
+
 export function todayKst(clock: Clock): string {
   return kstDate(clock.now());
 }

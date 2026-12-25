@@ -10,8 +10,7 @@ export async function frameData(tx: Tx, actor: Actor) {
   return {
     userName,
     teamName,
-    // 설정에서 지금 열 수 있는 화면은 「사람」뿐이다. 화면이 늘면 여기서 함께 센다.
-    menus: { settings: adminNav(actor).people },
+    menus: { settings: Object.values(adminNav(actor)).some(Boolean) },
   };
 }
 

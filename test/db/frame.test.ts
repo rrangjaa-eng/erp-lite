@@ -26,9 +26,11 @@ describe("앱 틀", () => {
 
   it("열 수 있는 설정 화면이 없으면 설정 메뉴가 없다", async () => {
     expect((await frame(c.member)).menus).toEqual({ settings: false });
-    // 「막힌 곳」만 볼 수 있는 사람: 그 화면이 아직 없으므로 메뉴도 없다.
+  });
+
+  it("「막힌 곳」만 볼 수 있어도 설정 메뉴가 있다", async () => {
     const taxOnly = { id: c.member.id, caps: new Set(["settings.tax"] as const) };
-    expect((await frame(taxOnly)).menus).toEqual({ settings: false });
+    expect((await frame(taxOnly)).menus).toEqual({ settings: true });
   });
 
   it("다른 사람으로 바꿔도 그 사람 것만", async () => {

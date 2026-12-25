@@ -21,7 +21,7 @@ import {
   versionsOf,
   type AdminChange,
 } from "./admin-apply";
-import { stuckSteps, submittability, type Blocked } from "./blocked";
+import { stuckSteps, submittability, type Blocked, type SelfHandled } from "./blocked";
 import { SENSITIVE, type Capability } from "./capabilities";
 import { AppError } from "./errors";
 import { lockAdmin } from "./lock";
@@ -38,6 +38,8 @@ export type AdminPreview = {
   cannotSubmit: Blocked[];
   stepsToReassign: { expenseId: number; seq: number }[];
   teamLeadEmptied: { teamId: number; members: number }[];
+  /** 이 변경으로 새로 본인 처리로 가는 사람. 순서가 여럿이면 합친다. */
+  selfHandled: { userId: number; approve: boolean; pay: boolean }[];
   selfGrowth: boolean;
   /** 저장 대신 다른 관리자의 승인을 받아야 한다. */
   needsApproval: boolean;
@@ -88,7 +90,7 @@ async function snapshot(tx: Tx, actorId: number) {
       )
     ).length,
     stuck: await stuckSteps(tx),
-    blocked: (await submittability(tx)).blocked,
+    ...(await submittability(tx)),
     leads: (await activeLeads(tx)).map((t) => t.teamId),
   };
 }
@@ -99,6 +101,22 @@ const capDiff = (a: Map<number, Set<Capability>>, b: Map<number, Set<Capability>
     const extra = [...caps].filter((c) => !b.get(userId)?.has(c));
     return extra.length > 0 ? [{ userId, caps: extra }] : [];
   });
+
+/** 앞에는 없던 본인 처리, 사람별. */
+function newSelfHandled(before: SelfHandled[], after: SelfHandled[]) {
+  const had = new Set(before.map((s) => `${s.userId}:${s.routeId}`));
+  const found = new Map<number, AdminPreview["selfHandled"][number]>();
+  for (const { userId, routeId, approve, pay } of after) {
+    if (had.has(`${userId}:${routeId}`)) continue;
+    const mine = found.get(userId);
+    found.set(userId, {
+      userId,
+      approve: approve || mine?.approve === true,
+      pay: pay || mine?.pay === true,
+    });
+  }
+  return [...found.values()];
+}
 
 /** 변경을 써 보고 앞뒤를 비교한다. 남길지는 부르는 쪽 savepoint 가 정한다. */
 async function evaluate(tx: Tx, actorId: number, change: AdminChange) {
@@ -131,6 +149,7 @@ async function evaluate(tx: Tx, actorId: number, change: AdminChange) {
       .filter((s) => !stuckBefore.has(`${s.expenseId}:${s.seq}`))
       .map(({ expenseId, seq }) => ({ expenseId, seq })),
     teamLeadEmptied,
+    selfHandled: newSelfHandled(before.selfHandled, after.selfHandled),
     selfGrowth: growth,
     needsApproval: growth && before.otherRoleHolders > 0,
     lastKeyLost: (await loginableKeyHolders(tx)).length === 0,

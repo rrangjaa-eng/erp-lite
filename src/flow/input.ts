@@ -97,3 +97,20 @@ export const personInput = z.object({
   roleIds: z.array(rowId).max(100),
 });
 export const undoInput = z.object({ eventId: rowId });
+/** 「팀」 칸 전체. teamId 가 없으면 새 팀이다. */
+export const teamInput = z.object({
+  teamId: rowId.optional(),
+  version: rowId.optional(),
+  name: z.string().max(200),
+  leadUserId: rowId.nullable(),
+});
+export const teamRefInput = z.object({ teamId: rowId, version: rowId });
+/** 본인 처리 스위치. 한 번도 안 바꾼 설정의 version 은 0. */
+export const selfHandlingInput = z.object({
+  enabled: z.boolean(),
+  version: z.number().int().min(0).max(2_147_483_647),
+});
+export const decisionInput = z.object({
+  requestId: rowId,
+  decision: z.enum(["approve", "reject"]),
+});

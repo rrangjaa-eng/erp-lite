@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { systemClock, todayKst } from "../../src/time";
+import { systemClock, todayKst, kstDateOf } from "../../src/time";
 import { fixedClock } from "../helpers/clock";
 
 describe("todayKst", () => {
@@ -14,5 +14,12 @@ describe("todayKst", () => {
 
   it("systemClock 은 날짜 꼴을 준다", () => {
     expect(todayKst(systemClock)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+describe("kstDateOf", () => {
+  it("글자로 된 시각의 한국 날짜. 자정 경계", () => {
+    expect(kstDateOf("2026-12-24T14:59:59.999Z")).toBe("2026-12-24");
+    expect(kstDateOf("2026-12-24T15:00:00.000Z")).toBe("2026-12-25");
   });
 });
