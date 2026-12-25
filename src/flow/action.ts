@@ -78,6 +78,7 @@ export const withdrawAction = step("withdraw", input.refInput);
 export const approveAction = step("approve", input.refInput);
 export const rejectAction = step("reject", input.rejectInput, ({ comment }) => ({ comment }));
 export const sendBackAction = step("send_back", input.sendBackInput, ({ reason }) => ({ reason }));
+export const reassignAction = step("reassign", input.reassignInput, ({ toUserId }) => ({ toUserId }));
 export const cancelApprovalAction = step("cancel_approval", input.refInput);
 export const payAction = step("pay", input.payInput, ({ payDate }) => ({ payDate }));
 export const payManyAction = request(input.payManyInput, payMany);

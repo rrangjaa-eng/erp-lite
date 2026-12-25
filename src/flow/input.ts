@@ -39,6 +39,7 @@ export const editInput = expenseInput.extend(refInput.shape);
 export const rejectInput = refInput.extend({ comment: z.string().trim().max(1000) });
 export const cancelPaymentInput = refInput.extend({ reason: z.string().trim().max(1000) });
 export const sendBackInput = refInput.extend({ reason: z.string().trim().max(1000) });
+export const reassignInput = refInput.extend({ toUserId: id });
 export const payInput = refInput.extend({ payDate: z.iso.date() });
 export const payManyInput = z.object({
   items: z.array(refInput).min(1).max(LIST_ROW_LIMIT),

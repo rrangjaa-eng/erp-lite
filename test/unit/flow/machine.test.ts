@@ -18,6 +18,8 @@ const ALLOWED: Record<string, string | null> = {
   "approved cancel_approval": "submitted",
   "approved pay": "paid",
   "approved send_back": "rejected",
+  "submitted reassign": "submitted",
+  "approved reassign": "approved",
   "rejected edit": "rejected",
   "rejected submit": "submitted",
   "paid cancel_payment": "approved",

@@ -1,5 +1,5 @@
 /** 낼 수 없는 사람과 「결재가 막힌 곳」(설정 §6-3·§6-4). 저장하지 않고 매번 표에서 만든다. */
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Tx } from "../../db/client";
 import {
   adminChangeRequests,
@@ -19,6 +19,7 @@ import { capabilitiesByUser, holdsCap, userIdsWhere } from "./access";
 import { withoutCapability } from "./admin-apply";
 import { expireOldRequests } from "./admin-expiry";
 import type { Capability } from "./capabilities";
+import { receiverQualified } from "./qualify";
 import {
   pendingSteps,
   readSelfHandling,
@@ -64,16 +65,39 @@ export type StuckStep = {
   reason: "INACTIVE" | "NOT_QUALIFIED";
 };
 
-export async function stuckSteps(tx: Tx): Promise<StuckStep[]> {
+async function stuckWithStep(tx: Tx): Promise<(StuckStep & { stepId: number })[]> {
   const pending = await pendingSteps(tx);
   return pending
     .filter((s) => !s.qualified)
-    .map(({ expenseId, seq, actorId, actorActive }) => ({
+    .map(({ stepId, expenseId, seq, actorId, actorActive }) => ({
+      stepId,
       expenseId,
       seq,
       actorId,
       reason: actorActive ? ("NOT_QUALIFIED" as const) : ("INACTIVE" as const),
     }));
+}
+
+export async function stuckSteps(tx: Tx): Promise<StuckStep[]> {
+  return (await stuckWithStep(tx)).map(({ expenseId, seq, actorId, reason }) => ({
+    expenseId,
+    seq,
+    actorId,
+    reason,
+  }));
+}
+
+/** 그 단계를 넘겨받을 수 있는 사람(지금 담당자는 뺀다). 화면이 담당 바꾸기 후보로 쓴다. */
+async function withReceivers(tx: Tx) {
+  const found: (StuckStep & { receivers: number[] })[] = [];
+  for (const { stepId, ...step } of await stuckWithStep(tx)) {
+    const receivers = await userIdsWhere(
+      tx,
+      and(ne(users.id, step.actorId), receiverQualified(stepId, sql`${users.id}`)),
+    );
+    found.push({ ...step, receivers });
+  }
+  return found;
 }
 
 export async function loadRouteRefs(tx: Tx): Promise<RouteRefs> {
@@ -174,7 +198,7 @@ export async function blockedList(tx: Tx, now: Clock) {
 
   return {
     a: can.blocked,
-    b: await stuckSteps(tx),
+    b: await withReceivers(tx),
     c: await soleHolders(tx),
     d: shadowed,
     e: requests.map((r) => ({

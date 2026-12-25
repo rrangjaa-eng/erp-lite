@@ -149,8 +149,8 @@ describe("ⓑ 자격을 잃은 진행 중 단계", () => {
     await deactivate(t.db, ids.user("개발1팀장"));
     await unassign(t.db, ids.user("F"), ids.role("재무검토"));
     expect((await blocked()).b).toEqual([
-      { expenseId, seq: 1, actorId: ids.user("개발1팀장"), reason: "INACTIVE" },
-      { expenseId, seq: 2, actorId: ids.user("F"), reason: "NOT_QUALIFIED" },
+      { expenseId, seq: 1, actorId: ids.user("개발1팀장"), reason: "INACTIVE", receivers: [ids.user("Q")] },
+      { expenseId, seq: 2, actorId: ids.user("F"), reason: "NOT_QUALIFIED", receivers: [ids.user("Q")] },
     ]);
   });
 

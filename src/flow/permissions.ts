@@ -63,6 +63,8 @@ export function can(actor: Actor, action: Action | "view_account", f: Facts): Er
       return manages ? null : turn(actor, f.current);
     case "send_back":
       return manages ? null : turn(actor, f.payStep);
+    case "reassign":
+      return only(manages && f.current !== null);
     case "pay":
       return turn(actor, f.payStep);
     case "cancel_approval":

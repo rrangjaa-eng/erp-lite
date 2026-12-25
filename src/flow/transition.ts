@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { z } from "zod";
 import type { Tx } from "../../db/client";
 import {
@@ -19,7 +19,7 @@ import { assertPayDate, type expenseInput } from "./input";
 import { lockQualifications } from "./lock";
 import { approvalState, lookup, type Action } from "./machine";
 import { can, visibleTo, type Actor, type Facts } from "./permissions";
-import { stepQualified } from "./qualify";
+import { receiverQualified, stepQualified } from "./qualify";
 import { stepRound } from "./rounds";
 import { assertChoosable, prepareSubmit } from "./submit";
 
@@ -36,6 +36,8 @@ export type TransitionInput = {
   >;
   /** detach */
   fileId?: number;
+  /** reassign: 넘겨받는 사람 */
+  toUserId?: number;
 };
 
 export async function createExpense(
@@ -255,6 +257,26 @@ export async function transition(
           .update(payments)
           .set({ cancelledAt: now, cancelledBy: actor.id, cancelReason })
           .where(and(eq(payments.expenseId, e.id), isNull(payments.cancelledAt)));
+      break;
+    }
+    case "reassign": {
+      const { toUserId } = input;
+      const { stepId, actorId: fromActorId } = facts.current!;
+      if (!toUserId || toUserId === fromActorId) throw new AppError("INVALID_INPUT", "toUserId");
+      // 트리거가 같은 함수로 다시 본다. 여기서는 오류를 코드로 알려 주려고 먼저 읽는다.
+      const [found] = await tx.execute<{ ok: boolean }>(
+        sql`select ${receiverQualified(stepId, toUserId)} as ok`,
+      );
+      if (!found?.ok) throw new AppError("STEP_NOT_QUALIFIED", "toUserId");
+      write = () =>
+        tx.insert(approvalEvents).values({
+          stepId,
+          kind: "reassign",
+          actorId: actor.id,
+          fromActorId,
+          toActorId: toUserId,
+          at: now,
+        });
       break;
     }
     case "attach": {

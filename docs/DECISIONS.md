@@ -31,3 +31,8 @@
 - D-029 (2026-12-25) 처음 설치·잠김 복구는 `pnpm admin:install`·`admin:recover`(서버의 `INSTALL_SECRET`을 입력으로 확인). 처음 틀은 `src/flow/starter.ts`.
 - D-030 (2026-12-25) 화면 값의 정본은 `docs/design/tokens.css`, 규칙은 `docs/design/SYSTEM.md`. 글꼴 파일 위치는 `app/globals.css`의 `@font-face` 한 곳(`/fonts/PretendardVariable.woff2`). 글꼴 파일을 저장소에 넣을지는 사용자 결정 대기.
 - D-031 (2026-12-25) 최상위 메뉴는 `app/menu.ts` 목록 하나. 폰 아래 탭은 열 수 있는 최상위 메뉴가 2개 이상일 때만 둔다. 지금은 1개라 탭도 위 메뉴 알약도 숨기고, 두 번째 메뉴를 만드는 PR에서 탭을 붙인다.
+- D-032 (2026-12-25) approved 에서도 `current_seq` 가 지급 단계를 가리킨다. 「지금 차례」는 이 칸 하나다.
+- D-033 (2026-12-25) 문서 번호 `EX-YY-NNNN` 은 처음 낼 때 한 번. 9999 를 넘으면 자리를 늘린다.
+- D-034 (2026-12-25) 승인 뒤에는 send_back, 결재 중에는 expense.manage 도 반려. 자기 건은 관리자 권한으로 반려·돌려보내기·담당 바꾸기를 못 한다.
+- D-035 (2026-12-25) 결재 자격의 정의는 SQL 함수 `step_qualified` 하나(앱과 트리거가 같이 부른다).
+- D-036 (2026-12-25) 담당 바꾸기는 reassign 기록 INSERT 트리거만 `actor_id` 를 바꾼다.

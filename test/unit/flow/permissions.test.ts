@@ -86,6 +86,15 @@ describe("can()", () => {
     expect(can(payer, "send_back", lost)).toBe("STEP_NOT_QUALIFIED");
   });
 
+  it("reassign 은 지금 차례가 있을 때 작성자 아닌 expense.manage 만", () => {
+    expect(can(manager, "reassign", facts())).toBeNull();
+    for (const other of [author, lead, payer]) {
+      expect(can(other, "reassign", facts())).toBe("FORBIDDEN");
+    }
+    expect(can(manager, "reassign", facts({ authorId: manager.id }))).toBe("FORBIDDEN");
+    expect(can(manager, "reassign", facts({ current: null }))).toBe("FORBIDDEN");
+  });
+
   it("이번 회차에 지급 줄이 있으면 승인 취소를 못 한다", () => {
     const f = paying({ undoActorId: lead.id, payRowInRound: true });
     expect(can(lead, "cancel_approval", f)).toBe("FORBIDDEN");
