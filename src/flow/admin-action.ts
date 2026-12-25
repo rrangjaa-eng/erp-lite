@@ -136,11 +136,14 @@ export const decideRequestAction = request(
   setsRules,
 );
 
+/** 「바꾼 기록」·「막힌 곳」을 보는 사람. */
+const viewsAdmin = (actor: Actor) => canViewAdmin(actor.caps);
+
 /** 되돌리기는 「바꾼 기록」을 보는 사람만 기록을 찾아본다. */
 export const undoAdminAction = request(
   input.undoInput,
   (db, actor, clock, data) => revertAdminEvent(db, actor, data.eventId, clock),
-  (actor) => canViewAdmin(actor.caps),
+  viewsAdmin,
 );
 
 /** 설정 틀의 메뉴. */
@@ -149,4 +152,7 @@ export const settingsMenu = () =>
 
 export const peoplePageData = read(peopleScreen);
 export const teamsPageData = read(teamsScreen);
-export const blockedPageData = read(blockedScreen, expireOldRequests);
+export const blockedPageData = read(blockedScreen, {
+  allowed: viewsAdmin,
+  write: expireOldRequests,
+});

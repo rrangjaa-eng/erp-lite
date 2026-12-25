@@ -20,10 +20,14 @@ export type { Result } from "./errors";
 /**
  * 화면이 읽는 것의 공통 순서: 로그인 사용자 → 한 시점을 읽는 트랜잭션에서 fn.
  * 읽기 전에 써야 하는 것(기한 지난 요청)은 prepare 로 따로 확정한다. 둘은 같은 시각을 본다.
+ * prepare 는 쓰기라서 능력(allowed)을 함께 받아야 하고, 읽기·쓰기 전에 거른다.
  */
 export function read<T>(
   fn: (tx: Tx, actor: Actor, clock: Clock) => Promise<T>,
-  prepare?: (tx: Tx, clock: Clock) => Promise<unknown>,
+  prepare?: {
+    allowed: (actor: Actor) => boolean;
+    write: (tx: Tx, clock: Clock) => Promise<unknown>;
+  },
 ) {
   return () =>
     result(async () => {
@@ -31,7 +35,10 @@ export function read<T>(
       const actor = await currentActor(db);
       const at = systemClock.now();
       const clock: Clock = { now: () => at };
-      if (prepare) await db.transaction((tx) => prepare(tx, clock));
+      if (prepare) {
+        if (!prepare.allowed(actor)) throw new AppError("FORBIDDEN");
+        await db.transaction((tx) => prepare.write(tx, clock));
+      }
       return snapshot(db, (tx) => fn(tx, actor, clock));
     });
 }

@@ -384,6 +384,21 @@ describe("결재가 막힌 곳", () => {
     expect(await a.blockedPageData()).toEqual(forbidden);
   });
 
+  it("설정 능력이 없으면 기한 지난 요청도 건드리지 않는다", async () => {
+    await t.db.insert(adminChangeRequests).values({
+      requestedBy: ids.user("A"),
+      change: {},
+      baseVersions: {},
+      status: "pending",
+      createdAt: fixedClock("2000-01-01T00:00:00Z").now(),
+    });
+    const a = await load();
+    login("B");
+    expect(await a.blockedPageData()).toEqual(forbidden);
+    const [request] = await t.db.select().from(adminChangeRequests);
+    expect(request).toMatchObject({ status: "pending", decidedAt: null });
+  });
+
   it("settings.tax 만 있으면 목록은 보이고 스위치·승인은 FORBIDDEN", async () => {
     await giveOnly("B", "settings.tax");
     const a = await load();
