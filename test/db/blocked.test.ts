@@ -279,6 +279,22 @@ describe("eligibleStepsOf", () => {
     ]);
   });
 
+  it("지급이 막혀 있어도 본인 승인 자격은 따로 센다", async () => {
+    await build("c4");
+    await dropCapability(t.db, ids.role("관리자"), "pay");
+    const before = await eligible("Z");
+    await setSelfHandling(t.db, true);
+    expect(grew(before, await eligible("Z"))).toEqual([`self:${ids.route("기본")}:1:approve`]);
+  });
+
+  it("승인이 막혀 있어도 본인 지급 자격은 따로 센다", async () => {
+    await build("c4");
+    await t.db.update(teams).set({ leadUserId: null });
+    const before = await eligible("Z");
+    await setSelfHandling(t.db, true);
+    expect(grew(before, await eligible("Z"))).toEqual([`self:${ids.route("기본")}:1:pay`]);
+  });
+
   it("진행 중 본인 처리 단계가 되살아나면 원소가 는다", async () => {
     await build("c4");
     await setSelfHandling(t.db, true);

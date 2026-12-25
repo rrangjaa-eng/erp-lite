@@ -75,58 +75,95 @@ const candidates = (tx: Tx, source: Source, isPay: boolean): Promise<number[]> =
 /** 작성자 아닌 사람 중 id 가장 작은 사람. */
 const firstOther = (ids: readonly number[], authorId: number) => ids.find((id) => id !== authorId);
 
-export async function resolveRoute(
+type Picked = Source & { isPay: boolean; actorId: number };
+/** 승인 또는 지급 한쪽을 푼 결과. */
+type Part =
+  | { ok: true; steps: Picked[]; self: boolean }
+  | { ok: false; reason: BlockReason; seq: number | null };
+
+async function resolveApprovals(
   tx: Tx,
   route: RouteDef,
   author: Author,
   selfHandling: boolean,
-): Promise<Resolution> {
-  const steps: ResolvedStep[] = [];
-  const self = { approve: false, pay: false };
-  const push = (isPay: boolean, source: Source, actorId: number) =>
-    steps.push({ seq: steps.length + 1, isPay, ...source, actorId });
-  const blocked = (reason: BlockReason, seq: number | null): Resolution => ({
-    ok: false,
-    reason,
-    routeName: route.name,
-    seq,
-  });
+): Promise<Part> {
+  const steps: Picked[] = [];
+  const push = (source: Source, actorId: number) => steps.push({ isPay: false, ...source, actorId });
 
   for (const step of route.steps.filter((s) => !s.isPay)) {
     const source = stepSource(step, author.teamId);
     const found = await candidates(tx, source, false);
     // 설정 오류는 본인 처리로 덮지 않는다(설정 §7 ② 2).
-    if (found.length === 0) return blocked(EMPTY[step.kind], step.seq);
+    if (found.length === 0) return { ok: false, reason: EMPTY[step.kind], seq: step.seq };
     const actor = firstOther(found, author.id);
-    if (actor !== undefined) push(false, source, actor);
+    if (actor !== undefined) push(source, actor);
   }
+  if (steps.length > 0) return { ok: true, steps, self: false };
 
-  if (steps.length === 0) {
-    const backup = firstOther(await candidates(tx, sourceOf("backup"), false), author.id);
-    if (backup !== undefined) push(false, sourceOf("backup"), backup);
-    else if (selfHandling) {
-      self.approve = true;
-      push(false, sourceOf("self"), author.id);
-    } else return blocked("NO_BACKUP", null);
-  }
+  const backup = firstOther(await candidates(tx, sourceOf("backup"), false), author.id);
+  if (backup !== undefined) push(sourceOf("backup"), backup);
+  else if (selfHandling) push(sourceOf("self"), author.id);
+  else return { ok: false, reason: "NO_BACKUP", seq: null };
+  return { ok: true, steps, self: backup === undefined };
+}
 
+async function resolvePay(
+  tx: Tx,
+  route: RouteDef,
+  author: Author,
+  selfHandling: boolean,
+): Promise<Part> {
   const payStep = route.steps.find((s) => s.isPay);
-  if (!payStep) return blocked("NO_PAYER", null);
+  if (!payStep) return { ok: false, reason: "NO_PAYER", seq: null };
+  const done = (source: Source, actorId: number, self = false): Part => ({
+    ok: true,
+    steps: [{ isPay: true, ...source, actorId }],
+    self,
+  });
+
   let source = stepSource(payStep, author.teamId);
   let payer = firstOther(await candidates(tx, source, true), author.id);
   if (payer === undefined) {
     source = sourceOf("pay_fallback");
     payer = firstOther(await candidates(tx, source, true), author.id);
   }
-  if (payer !== undefined) push(true, source, payer);
-  else {
-    const authorPays = (await capabilitiesOf(tx, author.id)).has("pay");
-    if (!selfHandling || !authorPays) return blocked("NO_PAYER", payStep.seq);
-    self.pay = true;
-    push(true, sourceOf("self"), author.id);
-  }
+  if (payer !== undefined) return done(source, payer);
+  const authorPays = (await capabilitiesOf(tx, author.id)).has("pay");
+  if (!selfHandling || !authorPays) return { ok: false, reason: "NO_PAYER", seq: payStep.seq };
+  return done(sourceOf("self"), author.id, true);
+}
 
-  return { ok: true, steps, self };
+export async function resolveRoute(
+  tx: Tx,
+  route: RouteDef,
+  author: Author,
+  selfHandling: boolean,
+): Promise<Resolution> {
+  const blocked = ({ reason, seq }: { reason: BlockReason; seq: number | null }): Resolution => ({
+    ok: false,
+    reason,
+    routeName: route.name,
+    seq,
+  });
+  const approvals = await resolveApprovals(tx, route, author, selfHandling);
+  if (!approvals.ok) return blocked(approvals);
+  const pay = await resolvePay(tx, route, author, selfHandling);
+  if (!pay.ok) return blocked(pay);
+  return {
+    ok: true,
+    steps: [...approvals.steps, ...pay.steps].map((step, i) => ({ seq: i + 1, ...step })),
+    self: { approve: approvals.self, pay: pay.self },
+  };
+}
+
+/** 자기 건을 본인 처리하게 되는 쪽. 한쪽이 막혀 있어도 다른 쪽은 따로 센다(설정 §3-4 ④). */
+async function selfKinds(tx: Tx, route: RouteDef, author: Author, selfHandling: boolean) {
+  const approvals = await resolveApprovals(tx, route, author, selfHandling);
+  const pay = await resolvePay(tx, route, author, selfHandling);
+  return [
+    ...(approvals.ok && approvals.self ? ["approve" as const] : []),
+    ...(pay.ok && pay.self ? ["pay" as const] : []),
+  ];
 }
 
 /** 진행 중 회차에서 아직 처리하지 않은 단계와, 지금 담당자가 처리할 수 있는지. */
@@ -192,10 +229,9 @@ export async function eligibleStepsOf(tx: Tx, actorId: number): Promise<Set<stri
   if (me) {
     const selfHandling = await readSelfHandling(tx);
     for (const route of live.filter((r) => routeOpenTo(r, me.teamId))) {
-      const resolved = await resolveRoute(tx, route, me, selfHandling);
-      if (!resolved.ok) continue;
-      if (resolved.self.approve) found.add(`self:${route.id}:${route.version}:approve`);
-      if (resolved.self.pay) found.add(`self:${route.id}:${route.version}:pay`);
+      for (const kind of await selfKinds(tx, route, me, selfHandling)) {
+        found.add(`self:${route.id}:${route.version}:${kind}`);
+      }
     }
   }
 

@@ -12,7 +12,7 @@ import {
 import { loadActor } from "../../src/flow/access";
 import { adminWrite, previewAdminChange, revertAdminEvent } from "../../src/flow/admin";
 import type { AdminChange } from "../../src/flow/admin-apply";
-import { deactivate } from "../helpers/admin";
+import { deactivate, dropCapability, setSelfHandling } from "../helpers/admin";
 import { buildCompany, type Ids } from "../helpers/build-company";
 import type { CompanyKey } from "../helpers/companies";
 import { fixedClock } from "../helpers/clock";
@@ -277,6 +277,20 @@ describe("두 사람 규칙(c2)", () => {
 
   it("스위치를 켜도 자기 것이 늘지 않으면 saved, alone=false", async () => {
     expect(await write("F", selfSwitch(0))).toMatchObject({ status: "saved", alone: false });
+  });
+});
+
+describe("본인 처리 자격은 승인·지급을 따로", () => {
+  it("지급이 막힌 채 본인 승인만 가능해지는 변경도 requested", async () => {
+    await build("c1");
+    // 역할만 관리하는 둘째 관리자를 두고, 대표에게서 지급 능력을 뺀다.
+    const [keeper] = await t.db.insert(roles).values({ name: "설정" }).returning();
+    await t.sql`insert into role_capabilities values (${keeper!.id}, 'settings.roles')`;
+    await t.db.insert(userRoles).values({ userId: ids.user("D"), roleId: keeper!.id });
+    await dropCapability(t.db, ids.role("관리자"), "pay");
+    await setSelfHandling(t.db, true);
+    expect(await write("A", await off("E"))).toMatchObject({ status: "requested" });
+    expect((await userRow("E")).active).toBe(true);
   });
 });
 
