@@ -2,13 +2,14 @@
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { loadActor } from "../src/flow/access";
+import { adminWrite, type AdminChange } from "../src/flow/admin";
 import { installUnchecked } from "../src/flow/admin-setup";
 import { createExpense, transition, type TransitionInput } from "../src/flow/transition";
 import type { Action } from "../src/flow/machine";
 import { won } from "../src/money/types";
 import { systemClock, todayKst, type Clock } from "../src/time";
 import { connect, type Db } from "./client";
-import { expenseCategories, taxKinds, teams, userRoles, users } from "./schema";
+import { expenseCategories, roles, settings, taxKinds, teams, userRoles, users } from "./schema";
 
 async function people(db: Db) {
   return db.transaction(async (tx) => {
@@ -35,7 +36,7 @@ async function people(db: Db) {
         ...made.map((u) => ({ userId: u.id, roleId: staff })),
         { userId: clerk.id, roleId: roleId("경영관리") },
       ]);
-    return { adminId, authorId: made[0]!.id, clerkId: clerk.id };
+    return { adminId, teamId, designId: design!.id, authorId: made[0]!.id, clerkId: clerk.id };
   });
 }
 
@@ -76,9 +77,59 @@ async function expenses(db: Db, ids: Awaited<ReturnType<typeof people>>, clock: 
   await run(approved, ids.clerkId, "pay", { payDate: todayKst(clock) });
 }
 
+/**
+ * 「결재가 막힌 곳」에 보여 줄 것: 켠 스위치, 팀장 없는 팀, 팀장이 바뀌어 멈춘 건, 승인 대기 요청.
+ * 모두 화면과 같은 관리자 쓰기 길로 만든다.
+ */
+async function blocked(db: Db, ids: Awaited<ReturnType<typeof people>>, clock: Clock) {
+  const write = async (userId: number, change: AdminChange) =>
+    adminWrite(db, await loadActor(db, userId), change, clock);
+  const [rule] = await db.select().from(settings).where(eq(settings.key, "self_handling"));
+  await write(ids.adminId, {
+    kind: "company",
+    key: "self_handling",
+    version: rule!.version,
+    value: { enabled: true },
+  });
+
+  const [sales] = await db.insert(teams).values({ name: "영업" }).returning();
+  const roleRows = await db.select().from(roles);
+  const roleId = (name: string) => roleRows.find((r) => r.name === name)!.id;
+  await db.insert(users).values({ name: "영업1", teamId: sales!.id });
+  const [second] = await db
+    .insert(users)
+    .values({ name: "부대표", teamId: ids.teamId })
+    .returning();
+  const [member] = await db.select().from(users).where(eq(users.name, "영업1"));
+  await db.insert(userRoles).values([
+    { userId: member!.id, roleId: roleId("직원") },
+    { userId: second!.id, roleId: roleId("관리자") },
+  ]);
+
+  // 결재 중인 디자인팀 건이 있는 채로 팀장을 바꾸면 옛 팀장 차례에서 멈춘다.
+  const [design] = await db.select().from(teams).where(eq(teams.id, ids.designId));
+  const [newLead] = await db.select().from(users).where(eq(users.name, "디자이너3"));
+  await write(ids.adminId, {
+    kind: "team",
+    op: "update",
+    id: design!.id,
+    version: design!.version,
+    leadUserId: newLead!.id,
+  });
+  // 자기를 팀장으로: 두 사람 규칙이라 다른 관리자의 승인을 기다린다.
+  await write(second!.id, {
+    kind: "team",
+    op: "update",
+    id: sales!.id,
+    version: sales!.version,
+    leadUserId: second!.id,
+  });
+}
+
 export async function seed(db: Db) {
   const ids = await people(db);
   await expenses(db, ids, systemClock);
+  await blocked(db, ids, systemClock);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

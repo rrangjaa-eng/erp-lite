@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { errorText, previewLines, teamAndRoles } from "../../app/settings/people/view";
+import { previewLines, teamAndRoles } from "../../app/settings/people/view";
+import { errorText } from "../../app/settings/text";
 
 const empty = {
   gains: [],

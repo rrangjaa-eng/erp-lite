@@ -45,10 +45,6 @@
   font-weight: var(--fw-bold);
 }
 
-.side-item[aria-disabled="true"] {
-  color: var(--text-muted);
-}
-
 .title {
   display: flex;
   align-items: center;
@@ -130,6 +126,17 @@
     width: 96px;
   }
 
+  /* 긴 설명 칸은 자르지 않고 줄을 바꾼다. */
+  th.col-text {
+    width: 56%;
+  }
+
+  .list td.col-text {
+    padding-block: var(--sp-2);
+    overflow: visible;
+    white-space: normal;
+  }
+
   .list tbody tr:hover {
     background: var(--bg-softer);
   }
@@ -181,6 +188,47 @@
 
 .state.on {
   color: var(--st-paid);
+}
+
+.state.stop {
+  color: var(--danger);
+}
+
+/* 회사 규칙: 목록 위 한 덩어리. */
+.rule {
+  padding: var(--sp-2) var(--sp-5);
+  border-top: 1px solid var(--line);
+  background: var(--bg-soft);
+}
+
+.action-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+.actions .btn {
+  text-decoration: none;
+}
+
+.side-act {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.why {
+  color: var(--text-muted);
+}
+
+.what {
+  font-weight: var(--fw-bold);
+}
+
+.what ~ .fields {
+  margin-top: var(--sp-3);
 }
 
 .panel {
@@ -277,11 +325,16 @@
   cursor: not-allowed;
 }
 
+/* 왼쪽에 미리보기, 오른쪽에 버튼. */
+.rule,
 .actions {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--sp-4);
+}
+
+.actions {
   margin-top: var(--sp-4);
   padding-top: var(--sp-3);
   border-top: 1px solid var(--line);
@@ -434,6 +487,28 @@
 
   .list .col-state {
     grid-area: state;
+  }
+
+  .list .col-text {
+    grid-area: sub;
+    color: var(--text-muted);
+  }
+
+  .rule {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-2);
+    margin-bottom: var(--sp-3);
+    padding-inline: var(--sp-4);
+  }
+
+  .action-buttons {
+    margin: 0;
+  }
+
+  .action-buttons .btn {
+    flex: 1;
+    min-height: var(--control-h-touch);
   }
 
   .state {

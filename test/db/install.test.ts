@@ -15,7 +15,8 @@ import {
 import { seed } from "../../db/seed";
 import { loadActor, loginableKeyHolders } from "../../src/flow/access";
 import { install, recover } from "../../src/flow/admin-setup";
-import { loadRouteRefs, submittability } from "../../src/flow/blocked";
+import { blockedList, loadRouteRefs, submittability } from "../../src/flow/blocked";
+import { systemClock } from "../../src/time";
 import { loadRoutes, validateRoutes } from "../../src/flow/routes";
 import { deactivate } from "../helpers/admin";
 import { fixedClock } from "../helpers/clock";
@@ -149,11 +150,22 @@ describe("복구", () => {
 });
 
 describe("개발용 시드", () => {
-  it("빈 DB 에 데모 회사 5명과 지출 몇 건, 두 번째는 거부", async () => {
+  it("빈 DB 에 데모 회사 7명과 지출 몇 건, 두 번째는 거부", async () => {
     await seed(t.db);
-    expect(await t.db.select().from(users)).toHaveLength(5);
+    expect(await t.db.select().from(users)).toHaveLength(7);
     const rows = await t.db.select().from(expenses).orderBy(expenses.id);
     expect(rows.map((e) => e.status)).toEqual(["draft", "submitted", "paid"]);
     await expect(seed(t.db)).rejects.toMatchObject({ code: "ALREADY_INSTALLED" });
+  });
+
+  it("「결재가 막힌 곳」에 보여 줄 줄과 스위치 기록이 있다", async () => {
+    await seed(t.db);
+    const list = await t.db.transaction((tx) => blockedList(tx, systemClock));
+    expect(list.a.map((b) => b.reason)).toEqual(["TEAM_LEAD_MISSING"]);
+    expect(list.b).toHaveLength(1);
+    expect(list.b[0]!.receivers.length).toBeGreaterThan(0);
+    expect(list.e).toHaveLength(1);
+    expect(list.e[0]!.requestedBy).not.toBe(1);
+    expect(list.f.switch).toMatchObject({ enabled: true, by: 1 });
   });
 });
