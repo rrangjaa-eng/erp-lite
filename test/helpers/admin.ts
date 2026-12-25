@@ -77,7 +77,8 @@ export async function insertSubmitted(
         ...content,
         authorId: input.authorId,
         status,
-        currentSeq: status === "submitted" ? 1 : null,
+        // 승인된 건의 차례는 지급 단계.
+        currentSeq: status === "submitted" ? 1 : input.steps.findIndex((s) => s.isPay) + 1,
         round: 1,
         createdAt: input.at,
         updatedAt: input.at,

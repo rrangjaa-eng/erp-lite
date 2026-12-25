@@ -66,9 +66,16 @@ describe("DB 가 지키는 것", () => {
     );
   });
 
-  it("차례(current_seq)는 결재 중일 때만", async () => {
-    await violates(t.db.update(expenses).set({ currentSeq: 1 }), "expenses_seq_only_submitted");
+  it("approved 인데 current_seq 가 null 이면 DB 가 거부", async () => {
+    await violates(t.db.update(expenses).set({ currentSeq: null }), "expenses_seq_in_flight");
   });
+
+  it.each(["draft", "rejected", "paid"] as const)(
+    "%s 에 current_seq 가 있으면 DB 가 거부",
+    async (status) => {
+      await violates(t.db.update(expenses).set({ status }), "expenses_seq_in_flight");
+    },
+  );
 
   it("계좌 번호는 숫자 6~20자리", async () => {
     for (const payeeAccountNo of ["12345", "123-456789", "1".repeat(21)]) {

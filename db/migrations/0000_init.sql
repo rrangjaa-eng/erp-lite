@@ -161,7 +161,7 @@ CREATE TABLE "expenses" (
 	CONSTRAINT "expenses_payee_account_no_digits" CHECK ("expenses"."payee_account_no" ~ '^[0-9]{6,20}$'),
 	CONSTRAINT "expenses_round_kept" CHECK ("expenses"."status" = 'draft' or "expenses"."round" > 0),
 	CONSTRAINT "expenses_recipient_count_positive" CHECK ("expenses"."recipient_count" >= 1),
-	CONSTRAINT "expenses_seq_only_submitted" CHECK (("expenses"."status" = 'submitted') = ("expenses"."current_seq" is not null))
+	CONSTRAINT "expenses_seq_in_flight" CHECK (("expenses"."status" in ('submitted', 'approved')) = ("expenses"."current_seq" is not null))
 );
 --> statement-breakpoint
 CREATE TABLE "payments" (

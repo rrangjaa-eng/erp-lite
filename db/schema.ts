@@ -325,9 +325,10 @@ export const expenses = pgTable(
     accountDigits("expenses_payee_account_no_digits", t.payeeAccountNo),
     check("expenses_round_kept", sql`${t.status} = 'draft' or ${t.round} > 0`),
     check("expenses_recipient_count_positive", sql`${t.recipientCount} >= 1`),
+    // 결재 중이면 지금 결재 단계, 승인됐으면 지급 단계가 차례다.
     check(
-      "expenses_seq_only_submitted",
-      sql`(${t.status} = 'submitted') = (${t.currentSeq} is not null)`,
+      "expenses_seq_in_flight",
+      sql`(${t.status} in ('submitted', 'approved')) = (${t.currentSeq} is not null)`,
     ),
   ],
 );

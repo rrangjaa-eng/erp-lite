@@ -71,11 +71,15 @@ describe("결재 진행 상황", () => {
     expect(s.undo).toEqual({ seq: 1, actorId: 2 });
   });
 
-  it.each(["approved", "paid"] as const)("%s 면 지급 단계가 잡히고 마지막 승인만 되돌린다", (status) => {
-    const s = approvalState({ status, currentSeq: null }, steps, [
+  it.each([
+    ["approved", 3],
+    ["paid", null],
+  ] as const)("%s 면 지급 단계가 잡히고 마지막 승인만 되돌린다", (status, currentSeq) => {
+    const s = approvalState({ status, currentSeq }, steps, [
       approved(1, 11, 2),
       approved(2, 12, 3),
     ]);
+    expect(s.current).toEqual(currentSeq ? steps[2] : null);
     expect(s.payStep).toEqual(steps[2]);
     expect(s.undo).toEqual(status === "approved" ? { seq: 2, actorId: 3 } : null);
   });

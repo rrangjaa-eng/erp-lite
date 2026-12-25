@@ -73,7 +73,7 @@ export function approvalState<S extends Step>(
   steps: readonly S[],
   events: readonly Event[],
 ) {
-  // 지급 단계는 맨 끝 하나라 승인 단계의 수가 곧 마지막 승인 순번이다.
+  // 지급 단계는 맨 끝 하나라 승인 단계의 수가 곧 마지막 승인 순번이다. current 는 approved 면 지급 단계다.
   const lastSeq = steps.filter((s) => !s.isPay).length;
   const current = steps.find((s) => s.seq === expense.currentSeq) ?? null;
   // 지급 단계는 승인이 끝난 뒤에만 차례가 온다(반려·진행 중 회차의 지급 담당자에게는 아무 권한도 없다).

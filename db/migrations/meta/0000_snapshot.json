@@ -1,5 +1,5 @@
 {
-  "id": "216f2ff5-93af-4273-b8a2-07ca6a57b0d9",
+  "id": "fda0b0ab-defb-480b-985c-21341533a262",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1329,9 +1329,9 @@
           "name": "expenses_recipient_count_positive",
           "value": "\"expenses\".\"recipient_count\" >= 1"
         },
-        "expenses_seq_only_submitted": {
-          "name": "expenses_seq_only_submitted",
-          "value": "(\"expenses\".\"status\" = 'submitted') = (\"expenses\".\"current_seq\" is not null)"
+        "expenses_seq_in_flight": {
+          "name": "expenses_seq_in_flight",
+          "value": "(\"expenses\".\"status\" in ('submitted', 'approved')) = (\"expenses\".\"current_seq\" is not null)"
         }
       },
       "isRLSEnabled": false

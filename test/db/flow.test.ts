@@ -1,13 +1,14 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { approvalEvents, taxKindVersions, teams } from "../../db/schema";
+import { approvalEvents, approvalSteps, expenses, taxKindVersions, teams } from "../../db/schema";
 import { loadActor } from "../../src/flow/access";
 import type { Actor } from "../../src/flow/permissions";
-import { getExpense, listExpenses, listInbox } from "../../src/flow/queries";
+import { getExpense, listExpenses, listInbox, payQueue } from "../../src/flow/queries";
 import { createExpense, transition } from "../../src/flow/transition";
 import { won } from "../../src/money";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb } from "../helpers/db";
+import { dropCapability } from "../helpers/admin";
 import { draft, KIND, sample } from "../helpers/flow";
 
 const clock = fixedClock("2026-12-24T03:00:00Z");
@@ -55,7 +56,7 @@ describe("한 바퀴", () => {
     await e.run(u.lead, "approve");
     expect(await detail(e.id)).toMatchObject({ status: "submitted", currentSeq: 2 });
     await e.run(u.officer, "approve");
-    expect(await detail(e.id)).toMatchObject({ status: "approved", currentSeq: null });
+    expect(await detail(e.id)).toMatchObject({ status: "approved", currentSeq: 3 });
     await e.run(u.officer, "pay");
     expect((await detail(e.id)).status).toBe("paid");
     await e.run(u.officer, "cancel_payment", { reason: "계좌 오류" });
@@ -280,5 +281,49 @@ describe("서버가 막는 것", () => {
   it("만들기는 작성자를 본인으로 박는다", async () => {
     const { id } = await t.db.transaction((tx) => createExpense(tx, u.member, clock, sample));
     expect(await detail(id)).toMatchObject({ authorId: u.member.id, status: "draft", round: 0 });
+  });
+});
+
+describe("승인 뒤 지금 차례는 지급 단계", () => {
+  const seqs = async (id: number) => {
+    const [e] = await t.db.select().from(expenses).where(eq(expenses.id, id));
+    const steps = await t.db.select().from(approvalSteps).where(eq(approvalSteps.expenseId, id));
+    return { e: e!, pay: steps.find((s) => s.isPay)!.seq };
+  };
+
+  it("마지막 승인 뒤 current_seq 는 지급 단계", async () => {
+    const e = await approvedExpense();
+    const { e: row, pay } = await seqs(e.id);
+    expect(row).toMatchObject({ status: "approved", currentSeq: pay });
+  });
+
+  it("지급하면 차례가 비고, 지급 취소 뒤 다시 지급 단계", async () => {
+    const e = await approvedExpense();
+    await e.run(u.officer, "pay");
+    expect((await seqs(e.id)).e.currentSeq).toBeNull();
+    await e.run(u.officer, "cancel_payment", { reason: "계좌 오류" });
+    const { e: row, pay } = await seqs(e.id);
+    expect(row).toMatchObject({ status: "approved", currentSeq: pay });
+  });
+
+  it("지급 목록과 can(pay) 가 같은 건을 고른다", async () => {
+    const waiting = await approvedExpense();
+    const paid = await approvedExpense();
+    await paid.run(u.officer, "pay");
+    const going = await make();
+    await going.run(u.member, "submit");
+
+    const compare = async () => {
+      const queue = await t.db.transaction((tx) => payQueue(tx, u.officer));
+      const able: number[] = [];
+      for (const e of [waiting, paid, going]) {
+        if ((await detail(e.id, u.officer)).actions.includes("pay")) able.push(e.id);
+      }
+      expect(queue.items.map((i) => i.id)).toEqual(able);
+      return able;
+    };
+    expect(await compare()).toEqual([waiting.id]);
+    await dropCapability(t.db, u.ids.role("경영관리"), "pay");
+    expect(await compare()).toEqual([]);
   });
 });

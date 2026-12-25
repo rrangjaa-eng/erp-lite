@@ -199,7 +199,8 @@ export async function transition(
       const seq = state.current!.seq;
       const last = seq === state.lastSeq;
       if (last) status = row.whenLast!;
-      patch = { currentSeq: last ? null : seq + 1 };
+      // 마지막 승인 다음 순번이 지급 단계다.
+      patch = { currentSeq: seq + 1 };
       write = event(seq, "approved");
       break;
     }
@@ -219,6 +220,7 @@ export async function transition(
       const { tax, inputs } = await taxFor(tx, submitted, payDate);
       // 아직 시작하지 않은 세율은 바뀔 수 있어 확정에 쓰지 않는다(지출 §5-2). 미래는 미리보기만.
       if (inputs.rateDate > today) throw new AppError("TAX_DATE_IN_FUTURE");
+      patch = { currentSeq: null };
       write = async () => {
         const [paid] = await tx
           .insert(payments)
@@ -238,6 +240,7 @@ export async function transition(
     }
     case "cancel_payment": {
       const cancelReason = required(input.reason, "reason");
+      patch = { currentSeq: state.payStep!.seq };
       write = () =>
         tx
           .update(payments)

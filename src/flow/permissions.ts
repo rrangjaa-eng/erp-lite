@@ -79,23 +79,22 @@ export function visibleTo(actor: Actor): SQL | undefined {
   );
 }
 
-/** 지금 회차에서 내가 박혀 있고 지금도 처리할 수 있는 단계가 있는가. */
-const myStep = (userId: number, which: SQL) =>
-  sql`exists (select 1 from ${approvalSteps}
-    join ${expenseRounds} on ${stepRound}
-    where ${approvalSteps.expenseId} = ${expenses.id} and ${approvalSteps.round} = ${expenses.round}
-      and ${which} and ${approvalSteps.actorId} = ${userId}
-      and ${stepQualified(approvalSteps, expenseRounds, expenses, userId)})`;
-
 const [SUBMITTED, APPROVED] = IN_FLIGHT;
 
-/** 결재함: 지금 내 차례인 것. */
-export const inboxFor = (actor: Actor) =>
-  sql`${eq(expenses.status, SUBMITTED)} and ${myStep(
-    actor.id,
-    sql`${approvalSteps.seq} = ${expenses.currentSeq}`,
-  )}`;
+/**
+ * 지금 내 차례이고 지금도 처리할 수 있는 건. 차례는 expenses.current_seq 한 칸이고,
+ * 결재함·지급 대상이 can() 의 "approve"·"pay" 와 같은 규칙을 쓴다.
+ */
+export const currentTurn = (actor: Actor, kind: "approve" | "pay"): SQL =>
+  sql`${eq(expenses.status, kind === "pay" ? APPROVED : SUBMITTED)} and exists (
+    select 1 from ${approvalSteps}
+    join ${expenseRounds} on ${stepRound}
+    where ${approvalSteps.expenseId} = ${expenses.id} and ${approvalSteps.round} = ${expenses.round}
+      and ${approvalSteps.seq} = ${expenses.currentSeq} and ${approvalSteps.actorId} = ${actor.id}
+      and ${stepQualified(approvalSteps, expenseRounds, expenses, actor.id)})`;
 
-/** 지급 대상: 승인됐고 내가 지급할 수 있는 것. can() 의 "pay" 와 같은 규칙이다. */
-export const payQueueFor = (actor: Actor) =>
-  sql`${eq(expenses.status, APPROVED)} and ${myStep(actor.id, sql`${approvalSteps.isPay}`)}`;
+/** 결재함: 지금 내 차례인 것. */
+export const inboxFor = (actor: Actor) => currentTurn(actor, "approve");
+
+/** 지급 대상: 승인됐고 내가 지급할 수 있는 것. */
+export const payQueueFor = (actor: Actor) => currentTurn(actor, "pay");
