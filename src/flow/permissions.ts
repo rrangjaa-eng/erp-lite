@@ -147,17 +147,27 @@ export function visibleTo(actor: Actor): SQL | undefined {
 
 const [SUBMITTED, APPROVED] = IN_FLIGHT;
 
-/**
- * 결재함: 지금 내 차례이고 지금도 처리할 수 있는 건. 차례는 expenses.current_seq 한 칸이고,
- * can() 의 "approve" 와 같은 규칙을 쓴다.
- */
-export const inboxFor = (actor: Actor): SQL =>
-  sql`${eq(expenses.status, SUBMITTED)} and exists (
+/** 지금 차례(expenses.current_seq)의 단계가 내 것이고 rule 도 참인 건. */
+const myStep = (actor: Actor, rule: SQL): SQL => sql`exists (
     select 1 from ${approvalSteps}
     join ${expenseRounds} on ${stepRound}
     where ${approvalSteps.expenseId} = ${expenses.id} and ${approvalSteps.round} = ${expenses.round}
       and ${approvalSteps.seq} = ${expenses.currentSeq} and ${approvalSteps.actorId} = ${actor.id}
-      and ${stepQualified(approvalSteps, expenseRounds, expenses, actor.id)})`;
+      and ${rule})`;
+
+/** 결재함: 지금 내 차례이고 지금도 처리할 수 있는 건. can() 의 "approve" 와 같은 규칙을 쓴다. */
+export const inboxFor = (actor: Actor): SQL =>
+  sql`${eq(expenses.status, SUBMITTED)} and ${myStep(
+    actor,
+    stepQualified(approvalSteps, expenseRounds, expenses, actor.id),
+  )}`;
+
+/** 승인은 끝났고 내가 작성자에게 돌려보낼 수 있는 지급 단계. can() 의 "send_back" 과 같은 SQL 함수. */
+export const sendBackFor = (actor: Actor): SQL =>
+  sql`${eq(expenses.status, APPROVED)} and ${myStep(
+    actor,
+    sql`may_decide(${approvalSteps.id}, ${actor.id}::int, 'sent_back')`,
+  )}`;
 
 /** 지급 대상: 승인됐고 내가 지급할 수 있는 것. can() 의 "pay" 와 같은 SQL 함수. */
 export const payQueueFor = (actor: Actor): SQL =>

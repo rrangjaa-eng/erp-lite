@@ -4,6 +4,7 @@ import { systemClock, type Clock } from "../time";
 import { AppError, result } from "./errors";
 import { attachEvidence, commit, readEvidence } from "./evidence";
 import { formOptions, myExpenses, previewExpense } from "./expense-screen";
+import { inboxDetail, inboxList } from "./inbox-screen";
 import * as input from "./input";
 import type { Action } from "./machine";
 import { payPreview } from "./pay";
@@ -90,6 +91,11 @@ const pays = (actor: Actor) => actor.caps.has("pay");
 const creates = (actor: Actor) => actor.caps.has("expense.create");
 
 export const myExpensesData = read(myExpenses);
+// 결재함은 내 차례인 것만 주고, 상세는 보는 범위(getExpense)가 거른다. 결재하는 능력은 따로 없다.
+export const inboxData = read(inboxList);
+export const inboxDetailData = request(input.expenseRefInput, (db, actor, _clock, data) =>
+  snapshot(db, (tx) => inboxDetail(tx, actor, data.expenseId)),
+);
 export const expenseFormData = request(
   input.formInput,
   (db, actor, clock, { expenseId }) =>
@@ -115,7 +121,14 @@ export const withdrawAction = step("withdraw", input.refInput);
 export const approveAction = step("approve", input.refInput);
 export const rejectAction = step("reject", input.rejectInput, ({ comment }) => ({ comment }));
 export const sendBackAction = step("send_back", input.sendBackInput, ({ reason }) => ({ reason }));
-export const reassignAction = step("reassign", input.reassignInput, ({ toUserId }) => ({ toUserId }));
+/** 넘기기는 지출 관리 권한이 있어야만. 대상을 읽기 전에 거른다. */
+const manages = (actor: Actor) => actor.caps.has("expense.manage");
+export const reassignAction = step(
+  "reassign",
+  input.reassignInput,
+  ({ toUserId }) => ({ toUserId }),
+  manages,
+);
 export const cancelApprovalAction = step("cancel_approval", input.refInput);
 export const payAction = step(
   "pay",

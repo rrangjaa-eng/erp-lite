@@ -113,3 +113,14 @@ describe("서버 행동", () => {
     expect(await a.devLoginAction({ userId: 9999 })).toMatchObject({ code: "UNAUTHENTICATED" });
   });
 });
+
+describe("담당 넘기기 행동", () => {
+  it("지출 관리 권한이 없으면 대상이 무엇이든 FORBIDDEN", async () => {
+    const a = await load();
+    await a.devLoginAction({ userId: u.lead.id });
+    expect(await a.reassignAction({ expenseId: 999, version: 1, toUserId: u.officer.id })).toEqual({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+  });
+});

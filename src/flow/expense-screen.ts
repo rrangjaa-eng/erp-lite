@@ -45,7 +45,7 @@ const SOURCE_LABELS: Record<Exclude<SourceKind, "role">, string> = {
 };
 
 /** 결재 줄 한 칸의 이름. 본인 처리는 지급 칸에서도 본인 처리라고 말한다. */
-function stepLabel({ source, isPay, roleName }: StepRef): string {
+export function stepLabel({ source, isPay, roleName }: StepRef): string {
   if (source === "self") return SOURCE_LABELS.self;
   if (isPay) return "지급";
   return source === "role" ? (roleName ?? "역할") : SOURCE_LABELS[source];
@@ -76,6 +76,31 @@ async function roundSteps(tx: Tx, ids: number[]) {
 }
 
 type Step = Awaited<ReturnType<typeof roundSteps>>[number];
+
+/** 그 건들의 결재 줄 도장과 이번 회차 제출본을 읽어, 건마다 꺼내는 함수를 준다. */
+export async function lines(tx: Tx, ids: number[]) {
+  const rounds = await tx
+    .select()
+    .from(expenseRounds)
+    .where(inArray(expenseRounds.expenseId, ids));
+  const steps = await roundSteps(tx, ids);
+  return {
+    steps,
+    round: (e: { id: number; round: number }) =>
+      rounds.find((r) => r.expenseId === e.id && r.round === e.round),
+    seals: (e: { id: number; currentSeq: number | null }, paid = false) =>
+      steps
+        .filter((s) => s.expenseId === e.id)
+        .map((s) => ({
+          seq: s.seq,
+          isPay: s.isPay,
+          label: stepLabel(s),
+          name: s.name,
+          done: s.isPay ? paid : s.approvedBy !== null,
+          current: s.seq === e.currentSeq,
+        })),
+  };
+}
 
 /** 반려·돌려보내기의 마지막 기록. 화면에 보여 줄 글일 뿐 상태는 상태 칸에서 읽는다. */
 async function returns(tx: Tx, steps: readonly Step[]) {
@@ -113,19 +138,15 @@ export async function myExpenses(tx: Tx, who: Actor, clock: Clock) {
   const actor = await creator(tx, who);
   const rows = await readShown(tx, actor, eq(expenses.authorId, actor.id));
   const ids = rows.map((e) => e.id);
-  const rounds = await tx
-    .select()
-    .from(expenseRounds)
-    .where(inArray(expenseRounds.expenseId, ids));
   const paid = await tx
     .select()
     .from(payments)
     .where(and(inArray(payments.expenseId, ids), isNull(payments.cancelledAt)));
-  const steps = await roundSteps(tx, ids);
-  const returned = await returns(tx, steps);
+  const line = await lines(tx, ids);
+  const returned = await returns(tx, line.steps);
 
   const items = rows.map((e) => {
-    const round = rounds.find((r) => r.expenseId === e.id && r.round === e.round);
+    const round = line.round(e);
     const live = paid.filter((p) => p.expenseId === e.id);
     const stage = AUTHOR_STAGE[e.status];
     // 반려된 건은 결재 중이 아니지만, 무엇이 돌아왔는지는 낸 값으로 보여 준다.
@@ -146,16 +167,7 @@ export async function myExpenses(tx: Tx, who: Actor, clock: Clock) {
       submittedOn: round ? kstDate(round.submittedAt) : null,
       paidOn: live[0]?.payDate ?? null,
       returned: stage === "returned" ? (returned.get(e.id) ?? null) : null,
-      steps: steps
-        .filter((s) => s.expenseId === e.id)
-        .map((s) => ({
-          seq: s.seq,
-          isPay: s.isPay,
-          label: stepLabel(s),
-          name: s.name,
-          done: s.isPay ? stage === "done" : s.approvedBy !== null,
-          current: s.seq === e.currentSeq,
-        })),
+      steps: line.seals(e, stage === "done"),
     };
   });
   const month = todayKst(clock).slice(0, 7);

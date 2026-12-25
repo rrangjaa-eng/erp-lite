@@ -20,17 +20,17 @@ describe("앱 틀", () => {
     expect(await frame(c.admin)).toEqual({
       userName: "관리자",
       teamName: "경영관리팀",
-      menus: { expenses: true, settings: true },
+      menus: { expenses: true, inbox: false, settings: true },
     });
   });
 
   it("열 수 있는 설정 화면이 없으면 설정 메뉴가 없다", async () => {
-    expect((await frame(c.member)).menus).toEqual({ expenses: true, settings: false });
+    expect((await frame(c.member)).menus).toEqual({ expenses: true, inbox: false, settings: false });
   });
 
   it("「막힌 곳」만 볼 수 있어도 설정 메뉴가 있다", async () => {
     const taxOnly = { id: c.member.id, caps: new Set(["settings.tax"] as const) };
-    expect((await frame(taxOnly)).menus).toEqual({ expenses: false, settings: true });
+    expect((await frame(taxOnly)).menus).toEqual({ expenses: false, inbox: false, settings: true });
   });
 
   it("다른 사람으로 바꿔도 그 사람 것만", async () => {

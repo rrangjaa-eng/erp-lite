@@ -26,6 +26,15 @@ export async function approveExpense(raw: unknown) {
 export async function rejectExpense(raw: unknown) {
   return flow.rejectAction(raw);
 }
+export async function sendBackExpense(raw: unknown) {
+  return flow.sendBackAction(raw);
+}
+export async function reassignExpense(raw: unknown) {
+  return flow.reassignAction(raw);
+}
+export async function loadInboxDetail(raw: unknown) {
+  return flow.inboxDetailData(raw);
+}
 export async function cancelApproval(raw: unknown) {
   return flow.cancelApprovalAction(raw);
 }
