@@ -8,10 +8,10 @@ LANGUAGE sql STABLE AS $$
     WHERE u.id = $1 AND u.active
 $$;
 --> statement-breakpoint
--- 끝난 승인 단계: 그 단계의 마지막 기록이 승인이다(취소한 승인은 끝난 것이 아니다). 정의는 여기 하나다.
+-- 끝난 승인 단계: 단계의 상태 칸 approved_by 가 차 있다(승인 취소는 비운다). 정의는 여기 하나다.
+-- 기록 순서로 알아내지 않는다: 기록 번호는 잠금 전에 나와 커밋 순서와 다를 수 있다(D-043).
 CREATE FUNCTION approval_step_completed(integer) RETURNS boolean LANGUAGE sql STABLE AS $$
-  SELECT coalesce((SELECT kind = 'approved' FROM approval_events
-    WHERE step_id = $1 ORDER BY id DESC LIMIT 1), false)
+  SELECT coalesce((SELECT approved_by IS NOT NULL FROM approval_steps WHERE id = $1), false)
 $$;
 --> statement-breakpoint
 CREATE FUNCTION deny_change() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -44,11 +44,13 @@ CREATE TRIGGER expense_rounds_append_only BEFORE UPDATE OR DELETE ON expense_rou
 CREATE TRIGGER expense_round_files_append_only BEFORE UPDATE OR DELETE ON expense_round_files
   FOR EACH ROW EXECUTE FUNCTION deny_change();
 --> statement-breakpoint
--- 지우지 못한다. 고치는 것은 다른 트리거(apply_reassign) 안에서 담당자 칸만.
+-- 지우지 못한다. 고치는 것은 결재 기록 트리거(check_decision_actor) 안에서 상태 칸(담당자·승인한 사람)만.
 CREATE FUNCTION guard_approval_step() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  state_columns text[] := '{actor_id,approved_by}';
 BEGIN
   IF TG_OP = 'UPDATE' THEN
-    IF pg_trigger_depth() > 1 AND to_jsonb(NEW) - 'actor_id' = to_jsonb(OLD) - 'actor_id' THEN
+    IF pg_trigger_depth() > 1 AND to_jsonb(NEW) - state_columns = to_jsonb(OLD) - state_columns THEN
       RETURN NEW;
     END IF;
   END IF;
@@ -92,6 +94,26 @@ BEGIN
   RETURN NULL;
 END;
 $$;
+--> statement-breakpoint
+-- 결재 단계는 아직 승인 안 된 채로, 회차에 결재 기록·지급이 생기기 전에만 들어간다.
+-- 그 뒤에 단계를 더하면 앞서 확인한 지급·승인이 틀어진다. 지출결의 줄을 잡고 본다(D-041 순서).
+CREATE FUNCTION check_new_step() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM lock_expense_records(NEW.expense_id);
+  IF NEW.approved_by IS NOT NULL THEN
+    RAISE EXCEPTION 'a new step starts unapproved';
+  END IF;
+  IF EXISTS (SELECT 1 FROM payments p WHERE p.expense_id = NEW.expense_id AND p.round = NEW.round)
+      OR EXISTS (SELECT 1 FROM approval_events v JOIN approval_steps s ON s.id = v.step_id
+        WHERE s.expense_id = NEW.expense_id AND s.round = NEW.round) THEN
+    RAISE EXCEPTION 'the round has started: no more steps';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER approval_steps_checked BEFORE INSERT ON approval_steps
+  FOR EACH ROW EXECUTE FUNCTION check_new_step();
 --> statement-breakpoint
 CREATE CONSTRAINT TRIGGER expense_rounds_steps AFTER INSERT ON expense_rounds
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_round_steps();
@@ -190,7 +212,8 @@ $$;
 CREATE FUNCTION may_decide(p_step integer, p_user integer, p_kind approval_event_kind)
 RETURNS boolean LANGUAGE sql STABLE AS $$
   SELECT coalesce((SELECT CASE p_kind
-    WHEN 'approved' THEN NOT s.is_pay AND s.actor_id = p_user AND step_qualified(s.id, p_user)
+    WHEN 'approved' THEN NOT s.is_pay AND s.approved_by IS NULL AND s.actor_id = p_user
+      AND step_qualified(s.id, p_user)
     -- 자기 건 반려는 본인 처리 담당자도 못 한다(승인 전에는 회수한다).
     WHEN 'rejected' THEN NOT s.is_pay AND (manages_expense(p_user, s.expense_id)
       OR (s.actor_id = p_user AND p_user <> e.author_id AND step_qualified(s.id, p_user)))
@@ -198,9 +221,7 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
     WHEN 'sent_back' THEN s.is_pay AND (manages_expense(p_user, s.expense_id)
       OR (s.actor_id = p_user AND step_qualified(s.id, p_user)))
     -- 승인 취소: 승인한 본인, 뒤 단계가 승인하기 전, 그 회차에 지급 줄이 생긴 적 없을 때.
-    WHEN 'cancelled' THEN approval_step_completed(s.id)
-      AND p_user = (SELECT v.actor_id FROM approval_events v
-        WHERE v.step_id = s.id ORDER BY v.id DESC LIMIT 1)
+    WHEN 'cancelled' THEN p_user = s.approved_by
       AND NOT EXISTS (SELECT 1 FROM approval_steps later
         WHERE later.expense_id = s.expense_id AND later.round = s.round AND later.seq > s.seq
           AND approval_step_completed(later.id))
@@ -219,17 +240,12 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
     OR manages_expense(p_user, p_expense)
 $$;
 --> statement-breakpoint
--- 결재 기록·지급을 확인하기 전에 부른다. 지출결의 줄을 고쳐 잡아(값은 그대로) 같은 건의 쓰기를
--- 커밋까지 한 줄로 세운다. 그 뒤의 질의는 앞서 쓴 것을 본다(REPEATABLE READ 면 직렬화 오류).
--- 담당자는 문장이 끝날 때(apply_reassign) 바뀌므로, 아직 안 바뀐 넘기기가 있으면 그 뒤 쓰기는 거부한다.
+-- 결재 기록·지급·결재 단계를 확인하기 전에 부른다. 지출결의 줄을 고쳐 잡아(값은 그대로) 같은 건의
+-- 쓰기를 커밋까지 한 줄로 세운다. 잠그는 차례는 언제나 이 줄이 먼저다(앱도 버전 UPDATE 가 먼저).
+-- 그 뒤의 질의는 앞서 커밋된 것과 같은 문장의 앞 줄이 고친 상태 칸을 본다(REPEATABLE READ 면 직렬화 오류).
 CREATE FUNCTION lock_expense_records(p_expense integer) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   UPDATE expenses SET version = version WHERE id = p_expense;
-  IF EXISTS (SELECT 1 FROM approval_steps s
-      WHERE s.expense_id = p_expense AND s.actor_id <> (SELECT v.to_actor_id FROM approval_events v
-        WHERE v.step_id = s.id AND v.kind = 'reassign' ORDER BY v.id DESC LIMIT 1)) THEN
-    RAISE EXCEPTION 'an earlier reassign in this statement is not applied yet';
-  END IF;
 END;
 $$;
 --> statement-breakpoint
@@ -248,6 +264,11 @@ BEGIN
   IF approval_step_completed(p_step.id) THEN
     RAISE EXCEPTION 'reassign: the step is already approved';
   END IF;
+  -- 지급한 뒤에 지급 담당을 바꾸면 앞서 확인한 지급(may_pay)이 틀어진다.
+  IF EXISTS (SELECT 1 FROM payments p WHERE p.expense_id = p_step.expense_id
+      AND p.round = p_step.round AND p.cancelled_at IS NULL) THEN
+    RAISE EXCEPTION 'reassign: the round is paid';
+  END IF;
   IF p_event.from_actor_id IS DISTINCT FROM p_step.actor_id THEN
     RAISE EXCEPTION 'reassign: from is not the current actor';
   END IF;
@@ -260,14 +281,28 @@ BEGIN
 END;
 $$;
 --> statement-breakpoint
+-- 결재 기록 하나 = 단계 상태 변경 하나. 지출결의 줄을 잡은 뒤 확인하고, 같은 자리에서 상태 칸을 고친다.
+-- 그래서 같은 문장의 다음 줄과 기다리던 다른 접속은 바뀐 담당자·승인 상태를 본다(D-043).
+-- 고친 뒤 기록이 빠지는 길은 막는다: 번호를 직접 주면(OVERRIDING SYSTEM VALUE) ON CONFLICT 로
+-- 줄이 건너뛰어질 수 있으므로 거부한다. DB 가 낸 번호는 이 접속의 currval 이고 아직 어느 줄에도 없다.
 CREATE FUNCTION check_decision_actor() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   step approval_steps;
+  issued integer;
 BEGIN
+  BEGIN
+    issued := currval(pg_get_serial_sequence('approval_events', 'id'));
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN
+    issued := NULL;
+  END;
+  IF NEW.id IS DISTINCT FROM issued OR EXISTS (SELECT 1 FROM approval_events WHERE id = NEW.id) THEN
+    RAISE EXCEPTION 'approval event ids are issued by the database';
+  END IF;
   PERFORM lock_expense_records((SELECT expense_id FROM approval_steps WHERE id = NEW.step_id));
   SELECT * INTO step FROM approval_steps WHERE id = NEW.step_id;
   IF NEW.kind = 'reassign' THEN
     PERFORM check_reassign(NEW, step);
+    UPDATE approval_steps SET actor_id = NEW.to_actor_id WHERE id = NEW.step_id;
     RETURN NEW;
   END IF;
   IF NEW.kind = 'approved' AND step.is_pay THEN
@@ -279,6 +314,11 @@ BEGIN
   IF NOT may_decide(NEW.step_id, NEW.actor_id, NEW.kind) THEN
     RAISE EXCEPTION 'only the step actor can decide, or expense.manage on another''s expense';
   END IF;
+  IF NEW.kind = 'approved' THEN
+    UPDATE approval_steps SET approved_by = NEW.actor_id WHERE id = NEW.step_id;
+  ELSIF NEW.kind = 'cancelled' THEN
+    UPDATE approval_steps SET approved_by = NULL WHERE id = NEW.step_id;
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -286,20 +326,9 @@ $$;
 CREATE TRIGGER approval_events_actor BEFORE INSERT ON approval_events
   FOR EACH ROW EXECUTE FUNCTION check_decision_actor();
 --> statement-breakpoint
--- 담당 바꾸기: actor_id 를 바꾸는 길은 이 기록을 넣는 것뿐이다. 조건은 위 BEFORE 가 봤다.
--- AFTER 라야 한다: ON CONFLICT 로 기록이 안 들어가면 담당자도 바뀌지 않는다.
-CREATE FUNCTION apply_reassign() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-  UPDATE approval_steps SET actor_id = NEW.to_actor_id WHERE id = NEW.step_id;
-  RETURN NULL;
-END;
-$$;
---> statement-breakpoint
-CREATE TRIGGER approval_events_reassign AFTER INSERT ON approval_events
-  FOR EACH ROW WHEN (NEW.kind = 'reassign') EXECUTE FUNCTION apply_reassign();
---> statement-breakpoint
 -- 그 사람이 지금 그 회차를 지급할 수 있는가. 앱(지급 대상 목록·can)과 지급 트리거가 이 함수만 쓴다.
--- 이번 회차의 승인 단계가 모두 끝났고(취소한 승인은 아니다), 지급 단계의 담당자이며 지금도 자격이 있어야 한다.
+-- 이번 회차에 승인 단계가 하나 이상 있고 모두 끝났으며(취소한 승인은 아니다), 지급 단계의 담당자이며
+-- 지금도 자격이 있어야 한다. 단계가 없는 회차는 지급하지 못한다(bool_and 는 빈 집합에 NULL).
 -- 상태: 앱은 approved 에서 확인한 뒤, 같은 트랜잭션에서 paid 로 고치고 지급 줄을 넣는다(D-041 잠금 순서).
 CREATE FUNCTION may_pay(p_expense integer, p_round integer, p_user integer)
 RETURNS boolean LANGUAGE sql STABLE AS $$
@@ -307,9 +336,8 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
     JOIN approval_steps s ON s.expense_id = e.id AND s.round = e.round AND s.is_pay
     WHERE e.id = p_expense AND e.round = p_round AND e.status IN ('approved', 'paid')
       AND s.actor_id = p_user AND step_qualified(s.id, p_user))
-    AND NOT EXISTS (SELECT 1 FROM approval_steps s
-      WHERE s.expense_id = p_expense AND s.round = p_round AND NOT s.is_pay
-        AND NOT approval_step_completed(s.id))
+    AND coalesce((SELECT bool_and(approval_step_completed(s.id)) FROM approval_steps s
+      WHERE s.expense_id = p_expense AND s.round = p_round AND NOT s.is_pay), false)
 $$;
 --> statement-breakpoint
 -- 지급 줄은 취소되지 않은 채로만 들어간다. 취소는 아래 UPDATE 길(payments_cancel_only)뿐이다.

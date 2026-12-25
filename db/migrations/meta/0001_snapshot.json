@@ -1,6 +1,6 @@
 {
-  "id": "d81c3485-26f3-44d1-ac15-2d9336055ba6",
-  "prevId": "6b97cae6-422f-4d92-a918-89756c0acd21",
+  "id": "66a0f41e-d6ab-44b6-b1fc-4d6cc956c1e3",
+  "prevId": "650e9fa0-f156-48b8-9239-fbe716e545a4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -538,6 +538,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "approved_by": {
+          "name": "approved_by",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -609,6 +615,19 @@
           "tableFrom": "approval_steps",
           "columnsFrom": [
             "actor_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "approval_steps_approved_by_users_id_fk": {
+          "name": "approval_steps_approved_by_users_id_fk",
+          "tableFrom": "approval_steps",
+          "columnsFrom": [
+            "approved_by"
           ],
           "tableTo": "users",
           "columnsTo": [

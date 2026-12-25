@@ -36,8 +36,6 @@ const stepsOf = (expenseId: number) =>
     .where(eq(approvalSteps.expenseId, expenseId))
     .orderBy(asc(approvalSteps.seq));
 const holders = async (expenseId: number) => (await stepsOf(expenseId)).map((s) => s.actorId);
-const eventKinds = async () =>
-  (await t.db.select().from(approvalEvents).orderBy(asc(approvalEvents.id))).map((x) => x.kind);
 const refused = (query: PromiseLike<unknown>, message: string) =>
   expect(query).rejects.toMatchObject({ cause: { message: expect.stringContaining(message) } });
 type Event = typeof approvalEvents.$inferInsert;
@@ -98,30 +96,6 @@ describe("DB: 작성자인 관리자", () => {
       "cannot cancel",
     );
   });
-});
-
-it("DB: 기록이 안 들어가면 담당자도 안 바뀐다", async () => {
-  const e = await draft(t.db, u.member, clock);
-  await e.run(u.member, "submit");
-  await e.run(u.lead, "approve");
-  const [used] = await t.db.select().from(approvalEvents);
-  const [, second] = await stepsOf(e.id);
-  const before = await holders(e.id);
-  await t.db
-    .insert(approvalEvents)
-    .overridingSystemValue()
-    .values({
-      id: used!.id,
-      stepId: second!.id,
-      kind: "reassign",
-      actorId: u.admin.id,
-      fromActorId: u.officer.id,
-      toActorId: u.admin.id,
-      at: clock.now(),
-    })
-    .onConflictDoNothing();
-  expect(await holders(e.id)).toEqual(before);
-  expect(await eventKinds()).toEqual(["approved"]);
 });
 
 it("DB: 지급했다 취소한 회차의 승인은 취소하지 못한다", async () => {

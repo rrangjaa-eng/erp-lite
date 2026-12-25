@@ -23,7 +23,13 @@ import { ACCOUNT_NO_PATTERN, EVIDENCE_MAX_BYTES, MAX_WON } from "../src/limits";
 import type { TaxRule } from "../src/money/tax";
 
 // 값 목록의 정본. DB enum 과 TS 타입이 여기서 나온다.
-export const EXPENSE_STATUSES = ["draft", "submitted", "approved", "rejected", "paid"] as const;
+export const EXPENSE_STATUSES = [
+  "draft",
+  "submitted",
+  "approved",
+  "rejected",
+  "paid",
+] as const;
 export const EVENT_KINDS = [
   "approved",
   "rejected",
@@ -38,11 +44,20 @@ export const TAX_RULES = [
   "company_borne",
 ] as const satisfies readonly TaxRule[];
 
-export const VAT_DEDUCTIBILITY = ["deductible", "non_deductible", "undetermined"] as const;
+export const VAT_DEDUCTIBILITY = [
+  "deductible",
+  "non_deductible",
+  "undetermined",
+] as const;
 export const DOCUMENT_TYPES = ["expense"] as const;
 export const ASSIGNEE_KINDS = ["team_lead", "role", "person"] as const;
 /** 결재 단계에 박는 원래 출처. */
-export const SOURCE_KINDS = [...ASSIGNEE_KINDS, "backup", "pay_fallback", "self"] as const;
+export const SOURCE_KINDS = [
+  ...ASSIGNEE_KINDS,
+  "backup",
+  "pay_fallback",
+  "self",
+] as const;
 export const ADMIN_EVENT_KINDS = [
   "user",
   "team",
@@ -57,7 +72,12 @@ export const ADMIN_EVENT_KINDS = [
   "request",
   "request_decision",
 ] as const;
-export const REQUEST_STATUSES = ["pending", "approved", "rejected", "expired"] as const;
+export const REQUEST_STATUSES = [
+  "pending",
+  "approved",
+  "rejected",
+  "expired",
+] as const;
 
 export type ExpenseStatus = (typeof EXPENSE_STATUSES)[number];
 
@@ -69,15 +89,22 @@ export const documentTypeEnum = pgEnum("document_type", DOCUMENT_TYPES);
 export const assigneeKindEnum = pgEnum("assignee_kind", ASSIGNEE_KINDS);
 export const sourceKindEnum = pgEnum("source_kind", SOURCE_KINDS);
 export const adminEventEnum = pgEnum("admin_event_kind", ADMIN_EVENT_KINDS);
-export const requestStatusEnum = pgEnum("admin_request_status", REQUEST_STATUSES);
-export const vatDeductibilityEnum = pgEnum("vat_deductibility", VAT_DEDUCTIBILITY);
+export const requestStatusEnum = pgEnum(
+  "admin_request_status",
+  REQUEST_STATUSES,
+);
+export const vatDeductibilityEnum = pgEnum(
+  "vat_deductibility",
+  VAT_DEDUCTIBILITY,
+);
 
 const id = () => integer().primaryKey().generatedAlwaysAsIdentity();
 const money = (name: string) => bigint(name, { mode: "number" });
 const at = (name: string) => timestamp(name, { withTimezone: true });
 /** 동시 저장을 알아채는 번호. */
 const version = () => integer().notNull().default(1);
-const ref = (name: string, target: () => AnyPgColumn) => integer(name).references(target);
+const ref = (name: string, target: () => AnyPgColumn) =>
+  integer(name).references(target);
 const inRange = (name: string, column: AnyColumn) =>
   check(name, sql`${column} between 0 and ${sql.raw(String(MAX_WON))}`);
 
@@ -101,7 +128,9 @@ const content = () => ({
   recipientCount: integer("recipient_count").notNull(),
   evidenceDate: date("evidence_date").notNull(),
   /** 부가세 공제 여부. 지금은 늘 「미정」(정하는 행동은 다음 계획). */
-  vatDeductibility: vatDeductibilityEnum("vat_deductibility").notNull().default("undetermined"),
+  vatDeductibility: vatDeductibilityEnum("vat_deductibility")
+    .notNull()
+    .default("undetermined"),
 });
 /** 셈한 금액과 그 식. 회차(낼 때)와 지급(지급일)이 같은 모양으로 저장한다. */
 const taxAmounts = () => ({
@@ -112,7 +141,10 @@ const taxAmounts = () => ({
   taxInputs: jsonb("tax_inputs").notNull(),
   formula: text().notNull(),
 });
-type AmountColumns = Record<"vat" | "withholding" | "companyBorne" | "payable", AnyColumn>;
+type AmountColumns = Record<
+  "vat" | "withholding" | "companyBorne" | "payable",
+  AnyColumn
+>;
 const amountRanges = (table: string, t: AmountColumns) => [
   inRange(`${table}_vat_range`, t.vat),
   inRange(`${table}_withholding_range`, t.withholding),
@@ -128,19 +160,16 @@ export const teams = pgTable("teams", {
   version: version(),
 });
 
-export const users = pgTable(
-  "users",
-  {
-    id: id(),
-    name: text().notNull(),
-    teamId: integer("team_id")
-      .notNull()
-      .references(() => teams.id),
-    /** 사람은 지우지 않고 비활성으로만 돌린다. */
-    active: boolean().notNull().default(true),
-    version: version(),
-  },
-);
+export const users = pgTable("users", {
+  id: id(),
+  name: text().notNull(),
+  teamId: integer("team_id")
+    .notNull()
+    .references(() => teams.id),
+  /** 사람은 지우지 않고 비활성으로만 돌린다. */
+  active: boolean().notNull().default(true),
+  version: version(),
+});
 
 export const roles = pgTable("roles", {
   id: id(),
@@ -245,8 +274,16 @@ const routeCondition = <N extends string>(
     (t) => [primaryKey({ columns: [t.routeId, t.targetId] })],
   );
 
-export const routeTeams = routeCondition("route_teams", "team_id", () => teams.id);
-export const routeTaxKinds = routeCondition("route_tax_kinds", "tax_kind_id", () => taxKinds.id);
+export const routeTeams = routeCondition(
+  "route_teams",
+  "team_id",
+  () => teams.id,
+);
+export const routeTaxKinds = routeCondition(
+  "route_tax_kinds",
+  "tax_kind_id",
+  () => taxKinds.id,
+);
 export const routeCategories = routeCondition(
   "route_categories",
   "category_id",
@@ -331,7 +368,10 @@ export const expenses = pgTable(
   (t) => [
     inRange("expenses_supply_krw_range", t.supplyKrw),
     accountDigits("expenses_payee_account_no_digits", t.payeeAccountNo),
-    check("expenses_doc_no_with_round", sql`(${t.round} > 0) = (${t.docNo} is not null)`),
+    check(
+      "expenses_doc_no_with_round",
+      sql`(${t.round} > 0) = (${t.docNo} is not null)`,
+    ),
     check("expenses_round_kept", sql`${t.status} = 'draft' or ${t.round} > 0`),
     check("expenses_recipient_count_positive", sql`${t.recipientCount} >= 1`),
     // 결재 중이면 지금 결재 단계, 승인됐으면 지급 단계가 차례다.
@@ -401,8 +441,10 @@ export const approvalSteps = pgTable(
     sourceTeamId: ref("source_team_id", () => teams.id),
     sourceRoleId: ref("source_role_id", () => roles.id),
     sourceUserId: ref("source_user_id", () => users.id),
-    /** 담당자. */
+    /** 담당자. 바꾸는 길은 넘기기 기록을 넣는 트리거뿐이다(D-043). */
     actorId: ref("actor_id", () => users.id).notNull(),
+    /** 승인한 사람. 비어 있으면 끝나지 않은 단계. 승인·승인 취소 기록을 넣는 트리거만 고친다(D-043). */
+    approvedBy: ref("approved_by", () => users.id),
   },
   (t) => [
     unique("approval_steps_order").on(t.expenseId, t.round, t.seq),

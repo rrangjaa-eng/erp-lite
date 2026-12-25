@@ -2,9 +2,14 @@
  * 결재 기록·지급의 확인은 앞서 쓰인 것의 효과를 모두 본 뒤에 한다.
  * 한 문장에 여러 줄을 넣거나 두 접속이 동시에 써도 같다.
  */
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { approvalEvents, approvalSteps, payments, userRoles } from "../../db/schema";
+import {
+  approvalEvents,
+  approvalSteps,
+  payments,
+  userRoles,
+} from "../../db/schema";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb } from "../helpers/db";
 import { approveAll, draft } from "../helpers/flow";
@@ -29,7 +34,9 @@ beforeEach(async () => {
 
 /** 첫 단계 담당은 lead(B). other(C)는 넘겨받을 수 있고 admin(M)은 작성자 아닌 관리자다. */
 async function submitted() {
-  await t.db.insert(userRoles).values({ userId: u.other.id, roleId: u.ids.role("관리자") });
+  await t.db
+    .insert(userRoles)
+    .values({ userId: u.other.id, roleId: u.ids.role("관리자") });
   const e = await draft(t.db, u.member, clock);
   await e.run(u.member, "submit");
   return e;
@@ -40,11 +47,16 @@ const stepsOf = (expenseId: number) =>
     .from(approvalSteps)
     .where(eq(approvalSteps.expenseId, expenseId))
     .orderBy(asc(approvalSteps.seq));
-const holders = async (expenseId: number) => (await stepsOf(expenseId)).map((s) => s.actorId);
+const holders = async (expenseId: number) =>
+  (await stepsOf(expenseId)).map((s) => s.actorId);
 const eventKinds = async () =>
-  (await t.db.select().from(approvalEvents).orderBy(asc(approvalEvents.id))).map((x) => x.kind);
+  (
+    await t.db.select().from(approvalEvents).orderBy(asc(approvalEvents.id))
+  ).map((x) => x.kind);
 const refused = (query: PromiseLike<unknown>, message: string) =>
-  expect(query).rejects.toMatchObject({ cause: { message: expect.stringContaining(message) } });
+  expect(query).rejects.toMatchObject({
+    cause: { message: expect.stringContaining(message) },
+  });
 
 const reassign = (stepId: number, fromActorId: number) => ({
   stepId,
@@ -54,7 +66,11 @@ const reassign = (stepId: number, fromActorId: number) => ({
   toActorId: u.other.id,
   at: clock.now(),
 });
-const decision = (stepId: number, actorId: number, kind: "approved" | "cancelled") => ({
+const decision = (
+  stepId: number,
+  actorId: number,
+  kind: "approved" | "cancelled",
+) => ({
   stepId,
   kind,
   actorId,
@@ -82,8 +98,11 @@ describe("한 문장 여러 줄", () => {
     await refused(
       t.db
         .insert(approvalEvents)
-        .values([reassign(first!.id, u.lead.id), decision(first!.id, u.lead.id, "approved")]),
-      "not applied yet",
+        .values([
+          reassign(first!.id, u.lead.id),
+          decision(first!.id, u.lead.id, "approved"),
+        ]),
+      "only the step actor",
     );
     expect(await eventKinds()).toEqual([]);
     expect(await holders(e.id)).toEqual(before);
@@ -96,7 +115,10 @@ describe("한 문장 여러 줄", () => {
     await refused(
       t.db
         .insert(approvalEvents)
-        .values([decision(first!.id, u.lead.id, "approved"), reassign(first!.id, u.lead.id)]),
+        .values([
+          decision(first!.id, u.lead.id, "approved"),
+          reassign(first!.id, u.lead.id),
+        ]),
       "already approved",
     );
     expect(await eventKinds()).toEqual([]);
@@ -115,7 +137,9 @@ describe("한 문장 여러 줄", () => {
         insert into payments (expense_id, round, vat, withholding, company_borne, payable,
           tax_inputs, formula, pay_date, paid_at, paid_by)
         select ${e.id}, 1, 0, 0, 0, 1, '{}', '-', '2026-12-24', now(), ${u.officer.id} from r`,
-    ).rejects.toMatchObject({ message: expect.stringContaining("not applied yet") });
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("paid_by cannot pay"),
+    });
     expect(await t.db.select().from(payments)).toEqual([]);
   });
 });
@@ -128,7 +152,8 @@ async function blockedOrSettled(work: Promise<unknown>) {
     () => (settled = true),
   );
   for (let i = 0; i < 500 && !settled; i++) {
-    const [row] = await t.sql`select count(*)::int as n from pg_locks where not granted`;
+    const [row] =
+      await t.sql`select count(*)::int as n from pg_locks where not granted`;
     if (row!.n > 0) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -211,6 +236,169 @@ describe("두 접속이 직접 동시에 써도 뒤의 것은 앞의 것을 본�
       pay(e.id),
       events(decision(last.id, last.actorId, "cancelled")),
       "only the step actor",
+    );
+  });
+});
+
+/** 지금 담당은 other(C). lead(B)·other(C) 모두 맡을 수 있고 admin(M)이 넘긴다. */
+async function heldByOther() {
+  const e = await submitted();
+  const [first] = await stepsOf(e.id);
+  await t.db.insert(approvalEvents).values(reassign(first!.id, u.lead.id));
+  return { e, step: first! };
+}
+
+/** t 가 지출결의 줄을 잡은 채 other 의 일을 시작시키고, t 의 일을 커밋한 뒤 other 의 결과를 돌려준다. */
+async function behindLock(
+  expenseId: number,
+  waiting: () => Promise<unknown>,
+  holder: (tx: Writer) => PromiseLike<unknown>,
+) {
+  let settle!: (r: PromiseSettledResult<unknown>) => void;
+  const result = new Promise<PromiseSettledResult<unknown>>(
+    (resolve) => (settle = resolve),
+  );
+  await t.db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select id from expenses where id = ${expenseId} for update`,
+    );
+    const work = waiting();
+    void work.then(
+      (value) => settle({ status: "fulfilled", value }),
+      (reason: unknown) => settle({ status: "rejected", reason }),
+    );
+    await blockedOrSettled(work);
+    await holder(tx);
+  });
+  return result;
+}
+
+describe("담당자는 단계의 칸 하나이고 넘기기 기록과 같은 순간에 바뀐다", () => {
+  it("r3: 기다리던 다중 문장에서 넘긴 뒤 옛 담당자의 승인은 거부", async () => {
+    const { e, step } = await heldByOther();
+    // other 접속의 문장은 첫 줄의 기록 번호를 받은 뒤 잠금을 기다린다.
+    const outcome = await behindLock(
+      e.id,
+      () =>
+        Promise.resolve(
+          other.db
+            .insert(approvalEvents)
+            .values([
+              { ...reassign(step.id, u.lead.id), toActorId: u.other.id },
+              decision(step.id, u.lead.id, "approved"),
+            ]),
+        ),
+      (tx) =>
+        tx
+          .insert(approvalEvents)
+          .values({ ...reassign(step.id, u.other.id), toActorId: u.lead.id }),
+    );
+    expect(outcome).toMatchObject({
+      status: "rejected",
+      reason: {
+        cause: { message: expect.stringContaining("only the step actor") },
+      },
+    });
+    expect(await eventKinds()).toEqual(["reassign", "reassign"]);
+    expect((await holders(e.id))[0]).toBe(u.lead.id);
+  });
+
+  it("승인 취소가 기다리는 동안 취소·재승인이 끝나도 단계 상태는 마지막에 커밋된 쪽이다", async () => {
+    const e = await submitted();
+    await approveAll(t.db, e);
+    const last = (await stepsOf(e.id)).filter((s) => !s.isPay).at(-1)!;
+    const outcome = await behindLock(
+      e.id,
+      () =>
+        Promise.resolve(
+          other.db
+            .insert(approvalEvents)
+            .values(decision(last.id, last.actorId, "cancelled")),
+        ),
+      async (tx) => {
+        await tx
+          .insert(approvalEvents)
+          .values(decision(last.id, last.actorId, "cancelled"));
+        await tx
+          .insert(approvalEvents)
+          .values(decision(last.id, last.actorId, "approved"));
+      },
+    );
+    expect(outcome.status).toBe("fulfilled");
+    const [row] =
+      await t.sql`select approval_step_completed(${last.id}::int) as done`;
+    expect(row!.done).toBe(false);
+  });
+
+  it("기록 번호는 DB 가 낸다: 쓴 적 있는 번호·새 번호 모두 직접 주면 거부", async () => {
+    const { e, step } = await heldByOther();
+    const [used] = await t.db.select().from(approvalEvents);
+    const before = await holders(e.id);
+    const explicit = (id: number) =>
+      t.db
+        .insert(approvalEvents)
+        .overridingSystemValue()
+        .values({ id, ...reassign(step.id, u.other.id), toActorId: u.lead.id })
+        .onConflictDoNothing();
+    await refused(explicit(used!.id), "issued by the database");
+    await refused(explicit(9999), "issued by the database");
+    expect(await holders(e.id)).toEqual(before);
+    expect(await eventKinds()).toEqual(["reassign"]);
+  });
+});
+
+describe("지급은 승인 단계가 하나 이상이고 모두 끝난 회차에만", () => {
+  /** 승인 상태로 만든 2회차. 결재 줄은 비어 있다. */
+  async function bareRound(tx: Writer & Pick<typeof t.db, "execute">) {
+    const e = await submitted();
+    await tx.execute(sql`insert into expense_rounds
+      select (jsonb_populate_record(r, jsonb_build_object('round', 2))).* from expense_rounds r
+      where r.expense_id = ${e.id} and r.round = 1`);
+    await tx.execute(sql`update expenses set round = 2, status = 'approved', current_seq = 2
+      where id = ${e.id}`);
+    const step = (seq: number, isPay: boolean, actorId: number) => ({
+      expenseId: e.id,
+      round: 2,
+      seq,
+      isPay,
+      sourceKind: isPay ? ("pay_fallback" as const) : ("person" as const),
+      sourceUserId: isPay ? null : actorId,
+      actorId,
+    });
+    return { e, step };
+  }
+
+  it("승인 단계가 없는 회차의 지급은 거부", async () => {
+    await expect(
+      t.db.transaction(async (tx) => {
+        const { e, step } = await bareRound(tx);
+        await tx.insert(approvalSteps).values(step(2, true, u.officer.id));
+        await tx
+          .insert(payments)
+          .values({ ...paymentBy(e.id, u.officer.id), round: 2 });
+        await tx.insert(approvalSteps).values(step(1, false, u.lead.id));
+      }),
+    ).rejects.toMatchObject({
+      cause: { message: expect.stringContaining("paid_by cannot pay") },
+    });
+    expect(await t.db.select().from(payments)).toEqual([]);
+  });
+
+  it("기록·지급이 생긴 회차에는 결재 단계를 더하지 못한다", async () => {
+    const e = await submitted();
+    await approveAll(t.db, e);
+    await t.db.insert(payments).values(paymentBy(e.id, u.officer.id));
+    await refused(
+      t.db.insert(approvalSteps).values({
+        expenseId: e.id,
+        round: 1,
+        seq: 9,
+        isPay: false,
+        sourceKind: "person",
+        sourceUserId: u.lead.id,
+        actorId: u.lead.id,
+      }),
+      "round has started",
     );
   });
 });
