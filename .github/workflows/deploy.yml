@@ -62,7 +62,7 @@ jobs:
             --image "$IMAGE" --service-account "$RUN_SA" \
             --execution-environment gen2 --min-instances 0 --max-instances 2 --memory 512Mi \
             --set-cloudsql-instances "$PROJECT:$REGION:erp-lite-db" \
-            --set-secrets DATABASE_URL=erp-lite-database-url:latest,INSTALL_SECRET=erp-lite-install-secret:latest \
+            --set-secrets DATABASE_URL=erp-lite-database-url:latest \
             --set-env-vars EVIDENCE_STORE=local,EVIDENCE_DIR=/mnt/evidence \
             --clear-volume-mounts --clear-volumes \
             --add-volume "name=evidence,type=cloud-storage,bucket=erp-lite-evidence-$PROJECT,mount-options=uid=1000;gid=1000" \
