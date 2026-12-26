@@ -9,6 +9,7 @@ import type { Clock } from "../time";
 import {
   capabilitiesByUser,
   capabilitiesOf,
+  heldCapabilitiesByUser,
   holdsCap,
   loginableKeyHolders,
   userIdsWhere,
@@ -17,13 +18,13 @@ import {
 import {
   applyChange,
   companySetting,
-  endSessions,
+  writePassword,
   parseChange,
   versionsOf,
   type AdminChange,
 } from "./admin-apply";
 import { stuckSteps, submittability, type Blocked, type SelfHandled } from "./blocked";
-import { SENSITIVE, type Capability } from "./capabilities";
+import { canSetPasswordOf, SENSITIVE, type Capability } from "./capabilities";
 import { AppError } from "./errors";
 import { lockAdmin } from "./lock";
 import { hashPassword, passwordInput } from "./password";
@@ -65,12 +66,33 @@ async function requiredCaps(tx: Tx, change: AdminChange): Promise<Capability[]> 
   return ["settings.people"];
 }
 
+/** 남의 로그인 정보(아이디·비밀번호)를 바꾸는 것은 그 사람이 되는 길이다. */
+async function requireLoginAccess(
+  tx: Tx,
+  actorId: number,
+  caps: ReadonlySet<Capability>,
+  userId: number,
+) {
+  const target = (await heldCapabilitiesByUser(tx)).get(userId) ?? new Set<Capability>();
+  if (!canSetPasswordOf(caps, target, actorId === userId)) throw new AppError("FORBIDDEN");
+}
+
+/** 되돌리기처럼 같은 아이디를 다시 적는 것은 바꾸는 것이 아니다. */
+async function changesLoginId(tx: Tx, change: AdminChange) {
+  if (change.kind !== "user" || change.op !== "update" || change.loginId === undefined) return false;
+  const [row] = await tx.select().from(users).where(eq(users.id, change.id));
+  return row !== undefined && row.loginId !== change.loginId;
+}
+
 /** 들고 온 능력이 아니라 잠금 뒤의 지금 능력으로 판정한다. */
 async function prepare(tx: Tx, actorId: number, input: AdminChange): Promise<AdminChange> {
   const change = parseChange(input);
   const caps = await capabilitiesOf(tx, actorId);
   for (const cap of await requiredCaps(tx, change)) {
     if (!caps.has(cap)) throw new AppError("FORBIDDEN");
+  }
+  if (change.kind === "user" && change.op === "update" && (await changesLoginId(tx, change))) {
+    await requireLoginAccess(tx, actorId, caps, change.id);
   }
   return change;
 }
@@ -252,16 +274,10 @@ export async function setPassword(
   const passwordHash = await hashPassword(parsed.data);
   await db.transaction(async (tx) => {
     await lockAdmin(tx);
-    if (!(await capabilitiesOf(tx, actor.id)).has("settings.people")) {
-      throw new AppError("FORBIDDEN");
+    await requireLoginAccess(tx, actor.id, await capabilitiesOf(tx, actor.id), userId);
+    if (!(await writePassword(tx, userId, passwordHash))) {
+      throw new AppError("INVALID_INPUT", "userId");
     }
-    const changed = await tx
-      .update(users)
-      .set({ passwordHash, failedLogins: 0, lockedUntil: null })
-      .where(eq(users.id, userId))
-      .returning({ id: users.id });
-    if (changed.length === 0) throw new AppError("INVALID_INPUT", "userId");
-    await endSessions(tx, userId);
     await tx
       .insert(adminEvents)
       .values({ at: now.now(), actorId: actor.id, kind: "password", target: `user:${userId}` });

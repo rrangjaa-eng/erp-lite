@@ -2,7 +2,8 @@
  * 처음 설치·잠김 복구. 비밀값·비밀번호는 인자가 아니라 입력으로 받는다(셸 기록에 남지 않게).
  *   pnpm admin:install --company <회사> --team <팀> --admin <이름> --login <아이디> [--trial]
  *     표준 입력 1줄째 INSTALL_SECRET, 2줄째 첫 비밀번호
- *   pnpm admin:recover <사람 id>
+ *   pnpm admin:recover <사람 id> [--login <아이디>]   (아이디가 없는 사람만 --login)
+ *     표준 입력 1줄째 INSTALL_SECRET, 2줄째 새 비밀번호
  */
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
@@ -57,10 +58,11 @@ try {
     const { adminId } = await install(db, input, process.env, systemClock);
     console.log(`설치했어요. 관리자 id: ${adminId}`);
   } else {
-    const [secret = ""] = await readHidden("INSTALL_SECRET");
-    const userId = Number(target);
-    await recover(db, { secret: secret.trim(), userId }, process.env, systemClock);
-    console.log("복구했어요.");
+    const [secret = "", password = ""] = await readHidden("INSTALL_SECRET", "새 비밀번호");
+    const person = { userId: Number(target), password, loginId: values.login };
+    const input = { secret: secret.trim(), ...person };
+    const { loginId } = await recover(db, input, process.env, systemClock);
+    console.log(`복구했어요. 아이디: ${loginId}`);
   }
 } finally {
   await sql.end();

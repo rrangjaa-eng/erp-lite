@@ -19,8 +19,8 @@ import {
 } from "../../db/schema";
 import type { Clock } from "../time";
 import { lockAdmin } from "./lock";
-import { companySetting, nameInput } from "./admin-apply";
-import { CAPABILITY_KEYS, type Capability } from "./capabilities";
+import { checkLoginId, companySetting, nameInput, writePassword } from "./admin-apply";
+import { CAPABILITY_KEYS, KEY_CAPS, type Capability } from "./capabilities";
 import { AppError } from "./errors";
 import { parseInput } from "./input";
 import { hashPassword, loginIdInput, passwordInput } from "./password";
@@ -156,7 +156,7 @@ export async function install(db: Db, raw: SetupInput & { secret: string }, env:
 
 /** 역할과 사람을 둘 다 관리할 수 있는 역할. 없으면 「복구 관리자」를 만든다. */
 async function keyRole(tx: Tx) {
-  const keys: Capability[] = ["settings.roles", "settings.people"];
+  const keys = KEY_CAPS;
   const [found] = await tx
     .select({ id: roles.id })
     .from(roles)
@@ -169,29 +169,47 @@ async function keyRole(tx: Tx) {
   return found ? found.id : addRole(tx, "복구 관리자", CAPABILITY_KEYS);
 }
 
-/** 관리할 사람이 없어 잠겼을 때: 그 사람을 되살리고 열쇠 역할을 준다. */
+const recoverInput = z.object({
+  userId: z.number().int().min(1).max(2_147_483_647),
+  password: passwordInput,
+  /** 아이디가 없는 사람에게만 준다. */
+  loginId: loginIdInput.optional(),
+});
+
+/** 관리할 사람이 없어 잠겼을 때: 그 사람을 되살리고 열쇠 역할과 새 비밀번호를 준다. */
 export async function recover(
   db: Db,
-  { secret, userId }: { secret: string; userId: number },
+  { secret, ...raw }: { secret: string } & z.input<typeof recoverInput>,
   env: Env,
   now: Clock,
 ) {
   checkSecret(env, secret);
-  await db.transaction(async (tx) => {
+  const input = parseInput(recoverInput, raw);
+  const { userId } = input;
+  const passwordHash = await hashPassword(input.password);
+  return db.transaction(async (tx) => {
     await lockAdmin(tx);
     const [user] = await tx.select().from(users).where(eq(users.id, userId));
     if (!user) throw new AppError("NOT_FOUND");
+    // 있는 아이디는 바꾸지 않고, 없으면 받아야 로그인할 수 있게 된다.
+    if ((user.loginId === null) !== (input.loginId !== undefined)) {
+      throw new AppError("INVALID_INPUT", "loginId");
+    }
+    await checkLoginId(tx, input.loginId, userId);
+    const loginId = user.loginId ?? input.loginId!;
     await tx
       .update(users)
-      .set({ active: true, version: user.version + 1 })
+      .set({ active: true, loginId, version: user.version + 1 })
       .where(eq(users.id, userId));
+    await writePassword(tx, userId, passwordHash);
     const roleId = await keyRole(tx);
     await tx.insert(userRoles).values({ userId, roleId }).onConflictDoNothing();
     await tx.insert(adminEvents).values({
       at: now.now(),
       kind: "recover",
       target: `user:${userId}`,
-      after: { roleId },
+      after: { roleId, loginId },
     });
+    return { loginId };
   });
 }

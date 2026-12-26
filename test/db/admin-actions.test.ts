@@ -589,3 +589,22 @@ describe("아이디와 비밀번호", () => {
     expect(JSON.stringify(await a.peoplePageData())).not.toContain("scrypt");
   });
 });
+
+describe("사람 화면의 「비밀번호 정하기」", () => {
+  it("서버가 받아 줄 사람에게만 켠다", async () => {
+    const [hr] = await t.db.insert(roles).values({ name: "인사" }).returning();
+    await t.sql`insert into role_capabilities
+      values (${hr!.id}, 'settings.people'), (${hr!.id}, 'expense.create')`;
+    await t.db.insert(userRoles).values({ userId: ids.user("B"), roleId: hr!.id });
+    const a = await load();
+    const allowed = async (by: string) => {
+      login(by);
+      const screen = await a.peoplePageData();
+      if (!screen.ok) throw new Error(screen.code);
+      return screen.data.people.filter((p) => p.canSetPassword).map((p) => p.name);
+    };
+    // A 는 전체 관리자, E 는 지급 권한이 있다.
+    expect(await allowed("B")).toEqual(["B", "C", "D"]);
+    expect(await allowed("A")).toEqual(["A", "B", "C", "D", "E"]);
+  });
+});

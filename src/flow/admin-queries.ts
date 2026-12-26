@@ -2,9 +2,9 @@
 import { asc, eq, isNull } from "drizzle-orm";
 import type { Tx } from "../../db/client";
 import { roles, teams, userRoles, users } from "../../db/schema";
-import type { Actor } from "./access";
+import { heldCapabilitiesByUser, type Actor } from "./access";
 import { companySetting } from "./admin-apply";
-import { canViewAdmin } from "./capabilities";
+import { canSetPasswordOf, canViewAdmin, type Capability } from "./capabilities";
 import { AppError } from "./errors";
 
 /** 설정 메뉴에 무엇이 보이는가. 모두 거짓이면 설정 화면은 404 다. */
@@ -36,9 +36,17 @@ export async function listPeople(tx: Tx, actor: Actor) {
     .from(userRoles)
     .innerJoin(roles, eq(roles.id, userRoles.roleId))
     .orderBy(asc(userRoles.roleId));
+  const caps = await heldCapabilitiesByUser(tx);
   return rows.map((row) => {
     const mine = held.filter((h) => h.userId === row.id);
-    return { ...row, roleIds: mine.map((h) => h.roleId), roleNames: mine.map((h) => h.roleName) };
+    const target = caps.get(row.id) ?? new Set<Capability>();
+    return {
+      ...row,
+      roleIds: mine.map((h) => h.roleId),
+      roleNames: mine.map((h) => h.roleName),
+      /** 이 사람의 아이디·비밀번호를 내가 정할 수 있는가. */
+      canSetPassword: canSetPasswordOf(actor.caps, target, actor.id === row.id),
+    };
   });
 }
 

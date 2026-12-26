@@ -24,6 +24,9 @@ export function PersonForm({ screen, person, onSaved, onStale, onClose }: Props)
   };
   const { draft, setDraft, dirty, named, ready } = useDraft(start);
 
+  // 남의 로그인 정보를 바꿀 수 없는 사람이면 잠근다(서버가 같은 규칙으로 거절한다).
+  const login = person ? person.canSetPassword : can.people;
+
   const form = useSave({
     input: { userId: person?.id, version: person?.version, ...draft },
     ready,
@@ -70,7 +73,7 @@ export function PersonForm({ screen, person, onSaved, onStale, onClose }: Props)
               className="control"
               value={draft.loginId}
               maxLength={32}
-              disabled={!can.people}
+              disabled={!login}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -119,7 +122,7 @@ export function PersonForm({ screen, person, onSaved, onStale, onClose }: Props)
           ))}
         </fieldset>
 
-        {person && can.people && <PasswordBox userId={person.id} />}
+        {person?.canSetPassword && <PasswordBox userId={person.id} />}
     </SavePanel>
   );
 }

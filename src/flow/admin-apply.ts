@@ -160,7 +160,7 @@ async function checkTeamName(tx: Tx, teamName: string, selfId: number | null) {
 }
 
 /** lockAdmin 뒤라 그 사이에 같은 아이디가 생기지 않는다. */
-async function checkLoginId(tx: Tx, loginId: string | null | undefined, selfId: number | null) {
+export async function checkLoginId(tx: Tx, loginId: string | null | undefined, selfId: number | null) {
   if (!loginId) return;
   const [taken] = await tx
     .select({ id: users.id })
@@ -193,8 +193,19 @@ const teamView = (row: typeof teams.$inferSelect) => ({
 
 export type Applied = { target: string; before: unknown; after: unknown };
 
-export const endSessions = (tx: Tx, userId: number) =>
+const endSessions = (tx: Tx, userId: number) =>
   tx.delete(sessions).where(eq(sessions.userId, userId));
+
+/** 새 비밀번호를 넣고 잠금을 풀고 세션을 끊는다. 그런 사람이 없으면 거짓. */
+export async function writePassword(tx: Tx, userId: number, passwordHash: string) {
+  const changed = await tx
+    .update(users)
+    .set({ passwordHash, failedLogins: 0, lockedUntil: null })
+    .where(eq(users.id, userId))
+    .returning({ id: users.id });
+  await endSessions(tx, userId);
+  return changed.length > 0;
+}
 
 async function applyUser(tx: Tx, change: AdminChange & { kind: "user" }): Promise<Applied> {
   if (change.op === "create") {
