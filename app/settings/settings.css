@@ -1,0 +1,588 @@
+/* 설정 영역: 왼쪽 메뉴 + 일하는 곳. 폰에서는 메뉴가 위 한 줄이 된다. */
+.area {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  min-height: calc(100dvh - var(--top-h));
+}
+
+.side {
+  padding: var(--sp-4) var(--sp-3);
+  border-right: 1px solid var(--line);
+  background: var(--bg-soft);
+}
+
+.side-title {
+  padding: 0 var(--sp-3);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+}
+
+.side-menu {
+  display: grid;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+}
+
+.side-item {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* 지금 화면도 노랑이 아니다. 고른 선택지처럼 연한 살구 + 짙은 선. */
+.side-item[aria-current="page"] {
+  border-color: var(--accent);
+  background: var(--bg-top);
+  color: var(--text);
+  font-weight: var(--fw-bold);
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: calc(var(--control-h) + var(--sp-3) * 2);
+  padding: var(--sp-3) var(--sp-5);
+}
+
+.title h1 {
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-heavy);
+}
+
+.count {
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+}
+
+.title .add {
+  margin-left: auto;
+}
+
+/* 목록: PC 는 표. 머리 38 + 일곱 줄 반이 보이고 그 아래는 목록 안에서 넘긴다. */
+@media (min-width: 641px) {
+  .list {
+    max-height: calc(38px + var(--row-h) * 7.5);
+    overflow-y: auto;
+    border-block: 1px solid var(--line);
+  }
+
+  .list table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: var(--fs-md);
+    text-align: left;
+  }
+
+  /* 팀 · 역할을 이은 칸은 폰 카드에서만. */
+  .list .col-sub {
+    display: none;
+  }
+
+  .list th:first-child,
+  .list td:first-child {
+    padding-left: var(--sp-5);
+  }
+
+  .list th {
+    position: sticky;
+    top: 0;
+    height: 38px;
+    padding: 0 var(--sp-3);
+    background: var(--bg-soft);
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-bold);
+    text-align: left;
+  }
+
+  .list td {
+    height: var(--row-h);
+    padding: 0 var(--sp-3);
+    border-top: 1px solid var(--line-faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  th.col-name {
+    width: 26%;
+  }
+
+  th.col-team {
+    width: 22%;
+  }
+
+  th.col-state {
+    width: 96px;
+  }
+
+  /* 긴 설명 칸은 자르지 않고 줄을 바꾼다. */
+  th.col-text {
+    width: 56%;
+  }
+
+  .list td.col-text {
+    padding-block: var(--sp-2);
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .list tbody tr:hover {
+    background: var(--bg-softer);
+  }
+
+  .list tbody tr[aria-selected="true"] {
+    background: var(--row-current);
+  }
+
+  .list tbody tr[aria-selected="true"] td:first-child {
+    box-shadow: inset 3px 0 var(--point);
+  }
+}
+
+.list tbody tr {
+  cursor: pointer;
+}
+
+.list .off td {
+  color: var(--text-muted);
+}
+
+.row-name {
+  max-width: 100%;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  font-weight: var(--fw-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--st-draft);
+  font-weight: var(--fw-bold);
+}
+
+.state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+}
+
+.state.on {
+  color: var(--st-paid);
+}
+
+.state.stop {
+  color: var(--danger);
+}
+
+/* 회사 규칙: 목록 위 한 덩어리. */
+.rule {
+  padding: var(--sp-2) var(--sp-5);
+  border-top: 1px solid var(--line);
+  background: var(--bg-soft);
+}
+
+.action-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+.side-act {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.why {
+  color: var(--text-muted);
+}
+
+.what {
+  font-weight: var(--fw-bold);
+}
+
+.what ~ .fields {
+  margin-top: var(--sp-3);
+}
+
+.panel {
+  padding: var(--sp-4) var(--sp-5);
+}
+
+.panel-head {
+  margin-bottom: var(--sp-3);
+}
+
+.panel h2 {
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-heavy);
+}
+
+.close {
+  display: none;
+}
+
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-4);
+}
+
+.field {
+  display: grid;
+  gap: var(--sp-1);
+  width: 260px;
+}
+
+.field span,
+.roles legend {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
+}
+
+.field input,
+.field select {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 var(--sp-3);
+}
+
+.check,
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--control-h);
+  cursor: pointer;
+}
+
+.check input,
+.chip input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+  border: 0;
+}
+
+.roles legend {
+  margin-bottom: var(--sp-1);
+}
+
+.chip {
+  padding: 0 var(--sp-4) 0 var(--sp-3);
+  border-radius: var(--radius-pill);
+}
+
+/* 고른 역할은 노랑이 아니라 연한 살구 + 짙은 선. */
+.chip:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--bg-top);
+  font-weight: var(--fw-bold);
+}
+
+.field :disabled,
+.roles:disabled .chip {
+  background: var(--bg-softer);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* 왼쪽에 미리보기, 오른쪽에 버튼. */
+.rule,
+.actions {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+
+.actions {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+
+.effects {
+  display: grid;
+  gap: var(--sp-1);
+  color: var(--text-2);
+}
+
+.effects .warn {
+  color: var(--text);
+  font-weight: var(--fw-bold);
+}
+
+.effects .error {
+  color: var(--danger);
+  font-weight: var(--fw-bold);
+}
+
+.effects .hint {
+  color: var(--text-muted);
+}
+
+.toast-area {
+  position: fixed;
+  z-index: 2;
+  right: 0;
+  bottom: var(--sp-4);
+  left: 0;
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--sp-4);
+  pointer-events: none;
+}
+
+.toast {
+  min-height: var(--control-h-touch);
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--radius-md);
+  background: var(--text);
+  box-shadow: var(--shadow-pop);
+  color: var(--bg-page);
+  pointer-events: auto;
+}
+
+.toast button {
+  min-height: var(--control-h);
+  border: 0;
+  background: none;
+  color: var(--point);
+  font-weight: var(--fw-heavy);
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .area {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .area-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .side {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    padding: var(--sp-2) var(--sp-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .side-title {
+    padding: 0 var(--sp-2) 0 0;
+  }
+
+  .side-menu {
+    display: flex;
+    margin: 0;
+  }
+
+  .side-item {
+    min-height: var(--control-h-touch);
+  }
+
+  .title {
+    padding: var(--sp-3) var(--sp-4);
+  }
+
+  /* 새 사람은 아래 큰 버튼이다. */
+  .title .add {
+    display: none;
+  }
+
+  /* 목록은 카드로, 상태는 알약으로. */
+  .list {
+    padding: 0 var(--sp-4) var(--sp-2);
+  }
+
+  .list table,
+  .list tbody,
+  .list td {
+    display: block;
+  }
+
+  .list thead {
+    display: none;
+  }
+
+  .list tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name state"
+      "sub sub";
+    align-items: center;
+    gap: var(--sp-1) var(--sp-3);
+  }
+
+  .list .col-name {
+    grid-area: name;
+    font-size: var(--fs-lg);
+  }
+
+  .list .col-team,
+  .list .col-role {
+    display: none;
+  }
+
+  .list .col-sub {
+    grid-area: sub;
+    overflow: hidden;
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .list .col-state {
+    grid-area: state;
+  }
+
+  .list .col-text {
+    grid-area: sub;
+    color: var(--text-muted);
+  }
+
+  .rule {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-2);
+    margin-bottom: var(--sp-3);
+    padding-inline: var(--sp-4);
+  }
+
+  .action-buttons {
+    margin: 0;
+  }
+
+  .action-buttons .btn {
+    flex: 1;
+    min-height: var(--control-h-touch);
+  }
+
+  .state {
+    padding: 0 var(--sp-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--bg-softer);
+    font-size: var(--fs-sm);
+  }
+
+  .state::before {
+    content: none;
+  }
+
+  /* 고치는 칸은 화면을 덮는 시트. 저장 줄은 시트 바닥에 자리를 차지해 칸을 가리지 않는다. */
+  .detail {
+    display: none;
+  }
+
+  .detail.open {
+    position: fixed;
+    z-index: 1;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-page);
+  }
+
+  .panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .panel-head {
+    margin: 0;
+    padding: var(--sp-3) var(--sp-4);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .panel-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--sp-4);
+  }
+
+  .close {
+    display: inline-flex;
+  }
+
+  .field {
+    width: 100%;
+  }
+
+  .field input,
+  .field select,
+  .chip,
+  .check,
+  .close {
+    min-height: var(--control-h-touch);
+  }
+
+  .actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-2);
+    margin: 0;
+    padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  }
+
+  /* 미리보기가 길어도 시트를 다 차지하지 않는다. */
+  .effects {
+    max-height: 30dvh;
+    overflow-y: auto;
+  }
+
+  .actions .btn-primary {
+    min-height: var(--control-h-touch);
+    font-size: var(--fs-lg);
+  }
+
+  /* 알림은 아래 버튼을 가리지 않게 위에 띄운다. */
+  .toast-area {
+    top: var(--sp-2);
+    bottom: auto;
+  }
+}

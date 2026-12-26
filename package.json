@@ -1,0 +1,49 @@
+{
+  "name": "erp-lite",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "test": "vitest run test/unit",
+    "test:db": "vitest run test/db --no-file-parallelism",
+    "e2e": "playwright test --trace off",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:seed": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/seed.ts",
+    "admin:install": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/admin-cli.ts install",
+    "admin:recover": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/admin-cli.ts recover",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "dup": "jscpd",
+    "lint:css": "stylelint \"app/**/*.css\"",
+    "check": "pnpm lint && pnpm lint:css && pnpm typecheck && pnpm dup"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "next": "16.5.3",
+    "postgres": "^4.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10.17.0",
+    "jscpd": "^5.4.4",
+    "stylelint": "18.3.0",
+    "stylelint-declaration-strict-value": "1.13.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}

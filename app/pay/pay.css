@@ -1,0 +1,286 @@
+/* 지급: 왼쪽에 은행별 표, 오른쪽에 대조와 주 버튼. 폰은 카드 목록 + 아래 버튼 + 시트. */
+.pay .title {
+  flex-wrap: wrap;
+}
+
+.pay-date {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+  font-size: var(--fs-md);
+}
+
+.pay-date input {
+  min-height: var(--control-h);
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-pill);
+  font: inherit;
+  font-weight: var(--fw-bold);
+}
+
+.pick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+}
+
+.pick input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.pay .list .group td {
+  background: var(--bg-softer);
+  font-weight: var(--fw-bold);
+}
+
+.pay .col-money .amount {
+  font-size: var(--fs-md);
+}
+
+.paid h2 {
+  padding: var(--sp-5) var(--sp-5) var(--sp-2);
+  font-size: var(--fs-lg);
+}
+
+.tally .panel h2 {
+  font-size: var(--fs-md);
+}
+
+.sums {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--sp-2) 0;
+  font-size: var(--fs-md);
+}
+
+.sums dd {
+  padding-left: var(--sp-3);
+  text-align: right;
+}
+
+.sums .total {
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--text);
+  font-weight: var(--fw-heavy);
+}
+
+.expected {
+  margin: var(--sp-2) 0 var(--sp-4);
+  list-style: none;
+  font-size: var(--fs-md);
+}
+
+.changed {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.tally .actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-2);
+  border: 0;
+}
+
+@media (min-width: 641px) {
+  .pay {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-rows: auto 1fr;
+    min-height: calc(100dvh - var(--top-h));
+  }
+
+  .pay > .screen-scroll {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .pay > .row-detail {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .pay > .tally {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    border-left: 1px solid var(--line);
+    background: var(--bg-page);
+  }
+
+  /* 지급은 한눈에 다 보고 고른다. */
+  .pay .list {
+    max-height: none;
+  }
+
+  .pay .list td {
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .pay .list th:first-child,
+  .pay .list td:first-child {
+    padding-left: var(--sp-4);
+  }
+
+  .pay th.col-check {
+    width: 56px;
+  }
+
+  .pay th.col-no {
+    width: 108px;
+  }
+
+  .pay th.col-name {
+    width: auto;
+  }
+
+  .pay th.col-money {
+    width: 120px;
+  }
+
+  .pay th.col-supply,
+  .pay td.col-supply,
+  .pay th.col-tax,
+  .pay td.col-tax,
+  .pay th.col-money,
+  .pay td.col-money {
+    text-align: right;
+  }
+
+  .pay .row-detail .decide .pay-one {
+    display: none;
+  }
+
+  .row-detail .panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    align-items: start;
+    column-gap: var(--sp-5);
+  }
+
+  .row-detail .panel-head {
+    grid-column: 1 / -1;
+  }
+
+  /* 결정 줄 모양은 결재함 것. 자리 이름만 쓰지 않는다. */
+  .row-detail .decide {
+    grid-area: auto;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1100px) {
+  .pay {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+
+  .pay .col-no,
+  .pay .col-account,
+  .pay .col-supply,
+  .pay .col-tax {
+    display: none;
+  }
+
+  .row-detail .panel {
+    grid-template-columns: minmax(0, 1fr) 200px;
+  }
+}
+
+@media (max-width: 640px) {
+  .pay-date input {
+    min-height: var(--control-h-touch);
+  }
+
+  .pick {
+    width: var(--control-h-touch);
+    height: var(--control-h-touch);
+  }
+
+  .pay .list tbody tr {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "check name"
+      "check payee"
+      "check money";
+  }
+
+  .pay .list tbody tr.group {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "check name money";
+    background: var(--bg-softer);
+  }
+
+  .pay .list .group td {
+    background: none;
+  }
+
+  .pay .list tbody tr {
+    row-gap: 0;
+  }
+
+  .pay .paid .list tbody tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name name"
+      "payee date"
+      "money money";
+  }
+
+  .pay .col-no,
+  .pay .col-account,
+  .pay .col-supply,
+  .pay .col-tax,
+  .pay .group .col-payee {
+    display: none;
+  }
+
+  .pay .col-check {
+    grid-area: check;
+  }
+
+  .pay .col-name {
+    grid-area: name;
+  }
+
+  .pay .col-payee {
+    grid-area: payee;
+    color: var(--text-muted);
+  }
+
+  .pay .col-date {
+    grid-area: date;
+    color: var(--text-muted);
+  }
+
+  .pay .col-money {
+    grid-area: money;
+  }
+
+  .pay .col-money .amount {
+    min-height: var(--control-h-touch);
+    font-size: var(--fs-xl);
+  }
+
+  .pay .list .row-name {
+    min-height: var(--control-h-touch);
+    text-align: left;
+    white-space: normal;
+  }
+
+  .facts dd .link {
+    min-height: var(--control-h-touch);
+  }
+
+  .tally:not(.open) {
+    display: none;
+  }
+
+  .pay .screen-bar {
+    gap: var(--sp-2);
+  }
+}

@@ -1,0 +1,85 @@
+@import "../docs/design/tokens.css";
+/* 글꼴 파일을 가리키는 곳은 여기 하나다. 글자 범위별 조각이라 화면에 나온 글자의 조각만 받는다. */
+@import "../public/fonts/pretendard/pretendard-dynamic-subset.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg-page);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-base);
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: var(--focus-ring);
+}
+
+/* 누르거나 적는 칸의 겉모양. */
+.btn,
+.control {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-page);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: var(--control-h);
+  padding: 0 var(--sp-4);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  text-decoration: none;
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--bg-softer);
+}
+
+.btn-primary,
+.btn-primary:hover {
+  min-width: 120px;
+  border-color: transparent;
+  background: var(--point);
+  color: var(--point-text);
+}
+
+.btn-primary:hover {
+  filter: brightness(0.97);
+}
+
+.btn:disabled {
+  border-color: var(--line);
+  background: var(--bg-softer);
+  box-shadow: none;
+  color: var(--text-muted);
+  filter: none;
+  cursor: not-allowed;
+}

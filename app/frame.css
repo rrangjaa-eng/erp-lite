@@ -1,0 +1,149 @@
+/* 모든 화면의 틀: 맨 위 줄, 그 아래 화면. 폰에서는 화면 높이에 맞춰 안에서만 넘긴다. */
+/* 가로 한 줄: 맨 위 줄과 되돌리기 알림. */
+.top,
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+}
+
+.top {
+  min-height: var(--top-h);
+  padding: var(--sp-1) var(--sp-4);
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--bg-top);
+  color: var(--text-top);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h);
+  color: var(--text);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-heavy);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.top-menu {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.menu-item {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-pill);
+  color: var(--text-2);
+  font-weight: var(--fw-bold);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.menu-item[aria-current="page"] {
+  background: var(--point);
+  color: var(--point-text);
+}
+
+.me {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  font-size: var(--fs-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 양 끝에 하나씩 놓는 줄. */
+.group-head,
+.files li,
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+/* 폰 아래 탭. PC 는 맨 위 줄의 메뉴를 쓴다. */
+.tab-bar {
+  display: none;
+}
+
+/* 폰 아래 붙는 줄. 흐름 안에 자리를 차지해 아무것도 가리지 않는다. */
+.screen-bar {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .frame {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
+  .frame-main,
+  .screen {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .frame-main,
+  .screen-scroll {
+    overflow-y: auto;
+  }
+
+  .screen-scroll {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .screen-bar {
+    display: grid;
+    padding: var(--sp-3) var(--sp-4) var(--sp-4);
+    border-top: 1px solid var(--line);
+  }
+
+  .screen-bar .btn {
+    min-height: var(--control-h-touch);
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-heavy);
+  }
+
+  /* 폰 목록의 카드 한 장. */
+  .list tbody tr,
+  .row {
+    margin-bottom: var(--sp-3);
+    padding: var(--sp-3) var(--sp-4);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-1);
+  }
+
+  .brand {
+    min-height: var(--control-h-touch);
+  }
+
+  .top-menu {
+    display: none;
+  }
+
+  /* 최상위 메뉴가 둘 이상일 때만 아래 탭(DECISIONS D-031). */
+  .tab-bar:has(a + a) {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    border-top: 1px solid var(--line-strong);
+    background: var(--bg-top);
+  }
+
+  .tab-bar .menu-item {
+    justify-content: center;
+    min-height: var(--control-h-touch);
+    border-radius: 0;
+  }
+}
