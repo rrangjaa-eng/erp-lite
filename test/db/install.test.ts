@@ -1,8 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   adminEvents,
   approvalRoutes,
+  approvalSteps,
   expenses,
   roles,
   settings,
@@ -17,11 +19,14 @@ import { loadActor, loginableKeyHolders } from "../../src/flow/access";
 import { install, recover } from "../../src/flow/admin-setup";
 import { blockedList, loadRouteRefs, submittability } from "../../src/flow/blocked";
 import { myExpenses } from "../../src/flow/expense-screen";
+import { actorFromToken, login } from "../../src/flow/login";
+import { createExpense, transition } from "../../src/flow/transition";
 import { systemClock } from "../../src/time";
 import { loadRoutes, validateRoutes } from "../../src/flow/routes";
 import { deactivate } from "../helpers/admin";
 import { fixedClock } from "../helpers/clock";
-import { openTestDb } from "../helpers/db";
+import { DATABASE_URL, openTestDb } from "../helpers/db";
+import { sample } from "../helpers/flow";
 
 const clock = fixedClock("2026-12-24T03:00:00Z");
 const env = { INSTALL_SECRET: "시험용-비밀" };
@@ -30,6 +35,8 @@ const input = {
   companyName: "예시 회사",
   teamName: "경영",
   adminName: "대표",
+  adminLogin: "Boss",
+  adminPassword: "첫 비밀번호 입니다",
 };
 
 let t: Awaited<ReturnType<typeof openTestDb>>;
@@ -40,7 +47,7 @@ beforeAll(async () => {
 afterAll(() => t.sql.end());
 beforeEach(() => t.clear());
 
-const run = (over: Partial<typeof input> = {}, environment: { INSTALL_SECRET?: string } = env) =>
+const run = (over: Partial<typeof input> & { trial?: boolean } = {}, environment: { INSTALL_SECRET?: string } = env) =>
   install(t.db, { ...input, ...over }, environment, clock);
 const counts = async () => {
   const size = async (table: Parameters<ReturnType<typeof t.db.select>["from"]>[0]) =>
@@ -68,6 +75,83 @@ describe("처음 설치", () => {
     const [event] = await t.db.select().from(adminEvents);
     expect(event).toMatchObject({ kind: "setup", actorId: null });
     expect((await loadActor(t.db, adminId)).caps.size).toBe(10);
+  });
+
+  it("관리자는 정한 아이디·비밀번호로 들어가고, 비밀번호는 기록에 없다", async () => {
+    const { adminId } = await run();
+    const entry = { loginId: "boss", password: input.adminPassword };
+    const { token } = await login(t.db, entry, clock);
+    expect((await actorFromToken(t.db, token, clock)).id).toBe(adminId);
+    expect(await t.db.transaction(loginableKeyHolders)).toEqual([adminId]);
+    const events = JSON.stringify(await t.db.select().from(adminEvents));
+    expect(events).toContain("boss");
+    expect(events).not.toContain(input.adminPassword);
+    expect(events).not.toContain("scrypt");
+  });
+
+  it.each([
+    ["adminLogin", { adminLogin: "a" }],
+    ["adminPassword", { adminPassword: "짧아요" }],
+    ["adminLogin", { adminLogin: "trial-lead", trial: true }],
+  ])("%s 가 틀리면 아무것도 안 씀", async (field, over) => {
+    await expect(run(over)).rejects.toMatchObject({ code: "INVALID_INPUT", field });
+    expect(await counts()).toEqual(NOTHING);
+  });
+
+  it("--trial 이면 시험 직원·팀장·경영관리가 같은 비밀번호로 들어가고 결재가 막히지 않는다", async () => {
+    await run({ trial: true });
+    const people = await t.db.select().from(users).orderBy(users.id);
+    expect(people.map((p) => [p.name, p.loginId])).toEqual([
+      ["대표", "boss"],
+      ["시험 직원", "trial-staff"],
+      ["시험 팀장", "trial-lead"],
+      ["시험 경영관리", "trial-finance"],
+    ]);
+    for (const { loginId } of people) {
+      const entry = { loginId: loginId!, password: input.adminPassword };
+      await expect(login(t.db, entry, clock)).resolves.toHaveProperty("token");
+    }
+    const [, staff, lead, officer] = people;
+    const [team] = await t.db.select().from(teams);
+    expect(team!.leadUserId).toBe(lead!.id);
+
+    const author = await loadActor(t.db, staff!.id);
+    const made = await t.db.transaction((tx) =>
+      createExpense(tx, author, clock, { ...sample, evidenceDate: "2026-12-01" }),
+    );
+    await t.db.transaction((tx) =>
+      transition(tx, made.id, "submit", author, clock, { version: made.version }),
+    );
+    const steps = await t.db.select().from(approvalSteps).orderBy(approvalSteps.seq);
+    expect(steps.map((s) => [s.isPay, s.actorId])).toEqual([
+      [false, lead!.id],
+      [true, officer!.id],
+    ]);
+  });
+
+  it("명령줄은 비밀값과 비밀번호를 표준 입력 두 줄로 받는다", async () => {
+    const { stdout, stderr, status } = spawnSync(
+      "node",
+      [
+        "--experimental-transform-types",
+        "--import",
+        "./db/ts-resolve.mjs",
+        "db/admin-cli.ts",
+        "install",
+        ...["--company", "예시 회사", "--team", "경영", "--admin", "대표", "--login", "boss"],
+        "--trial",
+      ],
+      {
+        encoding: "utf8",
+        input: `${env.INSTALL_SECRET}\r\n  띄어 쓴 비밀번호  \r\n`,
+        env: { ...process.env, ...env, DATABASE_URL },
+      },
+    );
+    expect({ status, stderr }).toMatchObject({ status: 0 });
+    expect(stdout + stderr).not.toContain("띄어 쓴 비밀번호");
+    const entry = { loginId: "boss", password: "  띄어 쓴 비밀번호  " };
+    await expect(login(t.db, entry, systemClock)).resolves.toHaveProperty("token");
+    expect(await t.db.select().from(users)).toHaveLength(4);
   });
 
   it("설치 직후 결재 순서에 문제가 없고, 관리자는 대신 승인할 사람이 없다", async () => {

@@ -5,7 +5,7 @@ import type { Db } from "../../db/client";
 import { teams, userRoles, users } from "../../db/schema";
 import { getDb } from "../../db/client";
 import { read, request } from "./action";
-import { previewAdminChange, adminWrite, revertAdminEvent } from "./admin";
+import { previewAdminChange, adminWrite, revertAdminEvent, setPassword } from "./admin";
 import { expireOldRequests } from "./admin-expiry";
 import type { AdminChange } from "./admin-apply";
 import { adminNav, peopleScreen, teamsScreen } from "./admin-queries";
@@ -37,17 +37,32 @@ async function personChange(
   form: z.output<typeof input.personInput>,
 ): Promise<AdminChange | null> {
   const { userId, version, name, teamId, active, roleIds } = form;
-  if (userId === undefined) return { kind: "user", op: "create", name, teamId, roleIds };
+  // 저장되는 모양(소문자, 비우면 null)으로 맞춰야 바뀌었는지 안다.
+  const loginId = form.loginId === undefined ? undefined : form.loginId.trim().toLowerCase() || null;
+  if (userId === undefined) {
+    return { kind: "user", op: "create", name, teamId, roleIds, ...(loginId && { loginId }) };
+  }
   const found = await db.select().from(users).where(eq(users.id, userId));
   const row = seenRow(found, version, "userId");
   const held = await db.select().from(userRoles).where(eq(userRoles.userId, userId));
   const before = held.map((h) => h.roleId);
   const rolesChanged =
     before.length !== new Set(roleIds).size || !before.every((id) => roleIds.includes(id));
-  const profileChanged = name.trim() !== row.name || teamId !== row.teamId || active !== row.active;
+  const renamed = loginId !== undefined && loginId !== row.loginId;
+  const profileChanged =
+    name.trim() !== row.name || teamId !== row.teamId || active !== row.active || renamed;
   if (profileChanged) {
     const seen = row.version;
-    const change = { kind: "user", op: "update", id: userId, version: seen, name, teamId, active } as const;
+    const change = {
+      kind: "user",
+      op: "update",
+      id: userId,
+      version: seen,
+      name,
+      teamId,
+      active,
+      ...(renamed && { loginId }),
+    } as const;
     return rolesChanged ? { ...change, roleIds } : change;
   }
   return rolesChanged ? { kind: "grant", userId, version: row.version, roleIds } : null;
@@ -94,6 +109,15 @@ function formActions<S extends z.ZodType>(
     ),
   };
 }
+
+export const setPasswordAction = request(
+  input.passwordSetInput,
+  async (db, actor, clock, data) => {
+    await setPassword(db, actor, data, clock);
+    return null;
+  },
+  (actor) => actor.caps.has("settings.people"),
+);
 
 const seesTeams = (actor: Actor) => adminNav(actor).teams;
 /** 회사 규칙을 바꾸고 권한 증가 요청을 결정하는 사람. */

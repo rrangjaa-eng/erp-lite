@@ -23,6 +23,7 @@ import { companySetting, nameInput } from "./admin-apply";
 import { CAPABILITY_KEYS, type Capability } from "./capabilities";
 import { AppError } from "./errors";
 import { parseInput } from "./input";
+import { hashPassword, loginIdInput, passwordInput } from "./password";
 import { STARTER } from "./starter";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -39,7 +40,26 @@ function checkSecret(env: Env, given: string) {
   }
 }
 
-const setupInput = z.object({ companyName: nameInput, teamName: nameInput, adminName: nameInput });
+/** --trial 로 함께 만드는 시험용 사람. 첫 관리자와 같은 첫 비밀번호를 쓴다. */
+const TRIAL = {
+  staff: { name: "시험 직원", loginId: "trial-staff", role: STARTER.staffRole },
+  lead: { name: "시험 팀장", loginId: "trial-lead", role: STARTER.staffRole },
+  officer: { name: "시험 경영관리", loginId: "trial-finance", role: STARTER.officerRole },
+} as const;
+
+const setupInput = z
+  .object({
+    companyName: nameInput,
+    teamName: nameInput,
+    adminName: nameInput,
+    adminLogin: loginIdInput,
+    adminPassword: passwordInput,
+    trial: z.boolean().optional(),
+  })
+  .refine(
+    ({ trial, adminLogin }) => !trial || Object.values(TRIAL).every((p) => p.loginId !== adminLogin),
+    { path: ["adminLogin"] },
+  );
 export type SetupInput = z.input<typeof setupInput>;
 
 /** 역할과 그 능력을 넣고 id 를 돌려준다. */
@@ -85,16 +105,29 @@ export async function installUnchecked(tx: Tx, raw: SetupInput, now: Clock) {
   if (await companySetting(tx, "installed_at")) throw new AppError("ALREADY_INSTALLED");
 
   const [team] = await tx.insert(teams).values({ name: input.teamName }).returning();
-  const [admin] = await tx
-    .insert(users)
-    .values({ name: input.adminName, teamId: team!.id })
-    .returning();
-  await tx.update(teams).set({ leadUserId: admin!.id }).where(eq(teams.id, team!.id));
+  const addPerson = async (name: string, loginId: string) => {
+    const passwordHash = await hashPassword(input.adminPassword);
+    const [person] = await tx
+      .insert(users)
+      .values({ name, loginId, passwordHash, teamId: team!.id })
+      .returning();
+    return person!;
+  };
+  const admin = await addPerson(input.adminName, input.adminLogin);
+  let leadUserId = admin.id;
 
   const roleIds = new Map<string, number>();
   for (const { name, caps } of STARTER.roles) roleIds.set(name, await addRole(tx, name, caps));
   const idOf = (name: string) => roleIds.get(name)!;
-  await tx.insert(userRoles).values({ userId: admin!.id, roleId: idOf(STARTER.adminRole) });
+  await tx.insert(userRoles).values({ userId: admin.id, roleId: idOf(STARTER.adminRole) });
+  if (input.trial) {
+    for (const { name, loginId, role } of Object.values(TRIAL)) {
+      const person = await addPerson(name, loginId);
+      await tx.insert(userRoles).values({ userId: person.id, roleId: idOf(role) });
+      if (loginId === TRIAL.lead.loginId) leadUserId = person.id;
+    }
+  }
+  await tx.update(teams).set({ leadUserId }).where(eq(teams.id, team!.id));
 
   await addDefaultRoute(tx, idOf(STARTER.officerRole));
   await addTaxKinds(tx);
@@ -105,13 +138,15 @@ export async function installUnchecked(tx: Tx, raw: SetupInput, now: Clock) {
     { key: "self_handling", value: { enabled: false } },
     { key: "default_role_id", value: idOf(STARTER.staffRole) },
   ]);
+  // 남길 칸만 고른다. 비밀번호는 기록에 남기지 않는다.
+  const { companyName, teamName, adminName, adminLogin, trial } = input;
   await tx.insert(adminEvents).values({
     at: now.now(),
     kind: "setup",
     target: "company",
-    after: input,
+    after: { companyName, teamName, adminName, adminLogin, trial },
   });
-  return { adminId: admin!.id, teamId: team!.id, roleId: idOf };
+  return { adminId: admin.id, teamId: team!.id, roleId: idOf };
 }
 
 export async function install(db: Db, raw: SetupInput & { secret: string }, env: Env, now: Clock) {

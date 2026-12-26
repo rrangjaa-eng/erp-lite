@@ -150,7 +150,11 @@ export const personInput = z.object({
   teamId: rowId,
   active: z.boolean(),
   roleIds: z.array(rowId).max(100),
+  /** 빈 글자는 아이디를 지움, 없으면 그대로. 모양 검사는 admin-apply 가 한다. */
+  loginId: z.string().max(200).optional(),
 });
+/** 길이 규칙과 문구는 setPassword 가 본다. */
+export const passwordSetInput = z.object({ userId: rowId, password: z.string() });
 export const undoInput = z.object({ eventId: rowId });
 /** 「팀」 칸 전체. teamId 가 없으면 새 팀이다. */
 export const teamInput = z.object({

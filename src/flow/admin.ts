@@ -17,6 +17,7 @@ import {
 import {
   applyChange,
   companySetting,
+  endSessions,
   parseChange,
   versionsOf,
   type AdminChange,
@@ -25,6 +26,7 @@ import { stuckSteps, submittability, type Blocked, type SelfHandled } from "./bl
 import { SENSITIVE, type Capability } from "./capabilities";
 import { AppError } from "./errors";
 import { lockAdmin } from "./lock";
+import { hashPassword, passwordInput } from "./password";
 import { eligibleStepsOf } from "./resolve";
 import { inSavepoint } from "./savepoint";
 
@@ -235,12 +237,44 @@ export function previewAdminChange(
   });
 }
 
+/**
+ * 관리자가 정해 주는 비밀번호. 기록에는 누가 누구의 것을 정했는지만 남긴다.
+ * 잠금을 풀고 그 사람의 세션을 끊는다.
+ */
+export async function setPassword(
+  db: Db,
+  actor: Actor,
+  { userId, password }: { userId: number; password: string },
+  now: Clock,
+): Promise<void> {
+  const parsed = passwordInput.safeParse(password);
+  if (!parsed.success) throw new AppError("INVALID_INPUT", parsed.error.issues[0]!.message);
+  const passwordHash = await hashPassword(parsed.data);
+  await db.transaction(async (tx) => {
+    await lockAdmin(tx);
+    if (!(await capabilitiesOf(tx, actor.id)).has("settings.people")) {
+      throw new AppError("FORBIDDEN");
+    }
+    const changed = await tx
+      .update(users)
+      .set({ passwordHash, failedLogins: 0, lockedUntil: null })
+      .where(eq(users.id, userId))
+      .returning({ id: users.id });
+    if (changed.length === 0) throw new AppError("INVALID_INPUT", "userId");
+    await endSessions(tx, userId);
+    await tx
+      .insert(adminEvents)
+      .values({ at: now.now(), actorId: actor.id, kind: "password", target: `user:${userId}` });
+  });
+}
+
 type Before = {
   id: number;
   name: string;
   teamId: number;
   active: boolean;
   roleIds: number[];
+  loginId?: string | null;
   leadUserId: number | null;
   value: unknown;
 };
@@ -257,8 +291,8 @@ function reverting(event: typeof adminEvents.$inferSelect): AdminChange {
     const target = { kind: "user", op: "update", id: after.id, version: after.version } as const;
     // 사람은 지우지 않는다. 만든 것은 비활성으로 되돌린다.
     if (!before) return { ...target, active: false };
-    const { name, teamId, active, roleIds } = before;
-    return { ...target, name, teamId, active, roleIds };
+    const { name, teamId, active, roleIds, loginId } = before;
+    return { ...target, name, teamId, active, roleIds, loginId };
   }
   if (event.kind === "team") {
     if (!before && after) {

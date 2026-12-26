@@ -15,7 +15,9 @@ import { DATABASE_URL, openTestDb } from "../helpers/db";
 import { sample } from "../helpers/flow";
 
 const jar = new Map<string, string>();
-const set = vi.fn((name: string, value: string, _options?: object) => jar.set(name, value));
+const set = vi.fn<(name: string, value: string, options?: object) => void>((name, value) => {
+  jar.set(name, value);
+});
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => (jar.has(name) ? { value: jar.get(name) } : undefined),

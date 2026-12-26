@@ -18,7 +18,7 @@ import type { SourceKind } from "../../src/flow/route-types";
 
 /** 로그인할 수 있게 아이디와 해시 칸을 채운다. 해시는 어떤 비밀번호와도 안 맞는 값이다. */
 export const makeLoginable = (db: Db) =>
-  db.update(users).set({ loginId: sql`'u' || ${users.id}`, passwordHash: "-" });
+  db.update(users).set({ loginId: sql`'user-' || ${users.id}`, passwordHash: "-" });
 
 export const deactivate = (db: Db, userId: number) =>
   db.update(users).set({ active: false }).where(eq(users.id, userId));

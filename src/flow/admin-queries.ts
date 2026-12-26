@@ -26,6 +26,7 @@ export async function listPeople(tx: Tx, actor: Actor) {
       teamName: teams.name,
       active: users.active,
       version: users.version,
+      loginId: users.loginId,
     })
     .from(users)
     .innerJoin(teams, eq(teams.id, users.teamId))

@@ -45,6 +45,7 @@ const SCHEMAS = {
     name: nameInput,
     teamId: id,
     roleIds,
+    loginId: loginIdInput.optional(),
   }),
   "user:update": z.object({
     kind: z.literal("user"),
@@ -99,7 +100,9 @@ export function parseChange(change: AdminChange): AdminChange {
   const parsed = schema.safeParse(change);
   if (!parsed.success) {
     const [issue] = parsed.error.issues;
-    throw invalid(issue!.path[0] === "name" ? issue!.message : String(issue!.path[0]));
+    const field = String(issue!.path[0]);
+    // 이름·아이디는 고치는 방법을 적은 문장을 그대로 보인다.
+    throw invalid(field === "name" || field === "loginId" ? issue!.message : field);
   }
   return parsed.data;
 }
@@ -156,6 +159,18 @@ async function checkTeamName(tx: Tx, teamName: string, selfId: number | null) {
   if (taken) throw invalid("같은 이름의 팀이 있어요.");
 }
 
+/** lockAdmin 뒤라 그 사이에 같은 아이디가 생기지 않는다. */
+async function checkLoginId(tx: Tx, loginId: string | null | undefined, selfId: number | null) {
+  if (!loginId) return;
+  const [taken] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(eq(users.loginId, loginId), selfId === null ? undefined : ne(users.id, selfId)),
+    );
+  if (taken) throw invalid("같은 아이디를 쓰는 사람이 있어요.");
+}
+
 async function checkLead(tx: Tx, userId: number | null | undefined) {
   if (userId === null || userId === undefined) return;
   if (!(await findActiveUser(tx, userId))) throw invalid("leadUserId");
@@ -166,6 +181,7 @@ const userView = (row: typeof users.$inferSelect) => ({
   name: row.name,
   teamId: row.teamId,
   active: row.active,
+  loginId: row.loginId,
   version: row.version,
 });
 const teamView = (row: typeof teams.$inferSelect) => ({
@@ -183,9 +199,10 @@ export const endSessions = (tx: Tx, userId: number) =>
 async function applyUser(tx: Tx, change: AdminChange & { kind: "user" }): Promise<Applied> {
   if (change.op === "create") {
     await findTeam(tx, change.teamId);
+    await checkLoginId(tx, change.loginId, null);
     const [row] = await tx
       .insert(users)
-      .values({ name: change.name, teamId: change.teamId })
+      .values({ name: change.name, teamId: change.teamId, loginId: change.loginId })
       .returning();
     await setRoles(tx, row!.id, change.roleIds);
     const after = { ...userView(row!), roleIds: change.roleIds };
@@ -194,6 +211,7 @@ async function applyUser(tx: Tx, change: AdminChange & { kind: "user" }): Promis
   const row = await findUser(tx, change.id);
   sameVersion(row, change.version);
   if (change.teamId !== undefined) await findTeam(tx, change.teamId);
+  await checkLoginId(tx, change.loginId, row.id);
   const roleChange =
     change.roleIds === undefined
       ? null
