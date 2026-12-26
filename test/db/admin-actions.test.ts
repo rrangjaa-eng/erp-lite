@@ -548,3 +548,63 @@ describe("화면은 한 시점을 읽는다", () => {
     expect(after.teams).toEqual(before.teams);
   });
 });
+
+describe("아이디와 비밀번호", () => {
+  const PASSWORD = "정해 준 비밀번호 9";
+
+  it("사람 칸의 아이디는 다듬어 저장하고, 비우면 지우고, 안 보내면 그대로", async () => {
+    const a = await load();
+    login("A");
+    const save = async (over: object) => a.savePersonAction(await form("B", over));
+    expect(await save({ loginId: " Bee.1 " })).toMatchObject({ data: { status: "saved" } });
+    expect((await row("B")).loginId).toBe("bee.1");
+    expect(await save({ loginId: "BEE.1" })).toEqual({ ok: true, data: { status: "unchanged" } });
+    expect(await save({})).toEqual({ ok: true, data: { status: "unchanged" } });
+    expect(await save({ loginId: "" })).toMatchObject({ data: { status: "saved" } });
+    expect((await row("B")).loginId).toBeNull();
+  });
+
+  it("새 사람도 아이디와 함께 만든다", async () => {
+    const a = await load();
+    login("A");
+    await a.savePersonAction({
+      name: "새사람",
+      teamId: ids.team("디자인"),
+      active: true,
+      roleIds: [ids.role("직원")],
+      loginId: "newbie",
+    });
+    const [made] = await t.db.select().from(users).where(eq(users.loginId, "newbie"));
+    expect(made!.name).toBe("새사람");
+  });
+
+  it("비밀번호 정하기: 권한 있는 사람만, 사람 화면은 해시를 내보내지 않는다", async () => {
+    const a = await load();
+    const input = { userId: ids.user("B"), password: PASSWORD };
+    login("B");
+    expect(await a.setPasswordAction(input)).toEqual({ ok: false, code: "FORBIDDEN" });
+    login("A");
+    expect(await a.setPasswordAction(input)).toEqual({ ok: true, data: null });
+    expect((await row("B")).passwordHash).toMatch(/^scrypt\$/);
+    expect(JSON.stringify(await a.peoplePageData())).not.toContain("scrypt");
+  });
+});
+
+describe("사람 화면의 「비밀번호 정하기」", () => {
+  it("서버가 받아 줄 사람에게만 켠다", async () => {
+    const [hr] = await t.db.insert(roles).values({ name: "인사" }).returning();
+    await t.sql`insert into role_capabilities
+      values (${hr!.id}, 'settings.people'), (${hr!.id}, 'expense.create')`;
+    await t.db.insert(userRoles).values({ userId: ids.user("B"), roleId: hr!.id });
+    const a = await load();
+    const allowed = async (by: string) => {
+      login(by);
+      const screen = await a.peoplePageData();
+      if (!screen.ok) throw new Error(screen.code);
+      return screen.data.people.filter((p) => p.canSetPassword).map((p) => p.name);
+    };
+    // A 는 전체 관리자, E 는 지급 권한이 있다.
+    expect(await allowed("B")).toEqual(["B", "C", "D"]);
+    expect(await allowed("A")).toEqual(["A", "B", "C", "D", "E"]);
+  });
+});

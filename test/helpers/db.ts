@@ -12,7 +12,7 @@ export async function openTestDb() {
   await migrate(conn.db, { migrationsFolder: "db/migrations" });
   const clear = () =>
     conn.db.execute(
-      sql`TRUNCATE teams, users, roles, role_capabilities, user_roles, settings, expense_categories, tax_kinds, tax_kind_versions, approval_routes, route_teams, route_tax_kinds, route_categories, route_steps, admin_events, admin_change_requests, expenses, expense_rounds, expense_round_files, approval_steps, approval_events, payments, evidence_files RESTART IDENTITY CASCADE`,
+      sql`TRUNCATE teams, users, roles, role_capabilities, user_roles, settings, expense_categories, tax_kinds, tax_kind_versions, approval_routes, route_teams, route_tax_kinds, route_categories, route_steps, admin_events, admin_change_requests, expenses, expense_rounds, expense_round_files, approval_steps, approval_events, payments, evidence_files, sessions RESTART IDENTITY CASCADE`,
     );
   return {
     ...conn,

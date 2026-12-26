@@ -9,6 +9,9 @@ export async function savePerson(raw: unknown) {
 export async function previewPerson(raw: unknown) {
   return flow.previewPersonAction(raw);
 }
+export async function setPassword(raw: unknown) {
+  return flow.setPasswordAction(raw);
+}
 export async function saveTeam(raw: unknown) {
   return flow.saveTeamAction(raw);
 }

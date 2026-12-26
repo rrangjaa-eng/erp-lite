@@ -17,11 +17,6 @@
   margin-bottom: var(--sp-4);
 }
 
-.page-head h1 {
-  font-size: var(--fs-2xl);
-  font-weight: var(--fw-heavy);
-}
-
 .lead,
 .hint,
 .row-sub,
@@ -47,12 +42,6 @@
   font-size: var(--fs-md);
   text-decoration: underline;
   cursor: pointer;
-}
-
-.error {
-  color: var(--danger);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-bold);
 }
 
 /* 돌려받은 건: 옅은 빨강 카드 맨 위에. */

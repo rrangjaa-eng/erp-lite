@@ -15,6 +15,13 @@
       "when": 1798213665439,
       "tag": "0001_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798298980873,
+      "tag": "0002_login",
+      "breakpoints": true
     }
   ]
 }

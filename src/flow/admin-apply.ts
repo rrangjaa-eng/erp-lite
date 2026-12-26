@@ -8,6 +8,7 @@ import {
   roleCapabilities,
   roles,
   routeTeams,
+  sessions,
   settings,
   teams,
   userRoles,
@@ -16,6 +17,7 @@ import {
 import { findActiveUser } from "./access";
 import type { Capability } from "./capabilities";
 import { AppError } from "./errors";
+import { loginIdInput } from "./password";
 import { inSavepoint } from "./savepoint";
 
 /** 그 능력이 아무에게도 없다고 치고 run 을 돌린다. 남는 것은 없다. */
@@ -43,6 +45,7 @@ const SCHEMAS = {
     name: nameInput,
     teamId: id,
     roleIds,
+    loginId: loginIdInput.optional(),
   }),
   "user:update": z.object({
     kind: z.literal("user"),
@@ -51,6 +54,8 @@ const SCHEMAS = {
     name: nameInput.optional(),
     teamId: id.optional(),
     active: z.boolean().optional(),
+    /** null 은 아이디를 지움(로그인 못 함). */
+    loginId: loginIdInput.nullable().optional(),
     /** 프로필과 역할을 한 번에 저장·기록·되돌리기 위한 칸. 있으면 settings.roles 도 필요하다. */
     roleIds: roleIds.optional(),
   }),
@@ -95,7 +100,9 @@ export function parseChange(change: AdminChange): AdminChange {
   const parsed = schema.safeParse(change);
   if (!parsed.success) {
     const [issue] = parsed.error.issues;
-    throw invalid(issue!.path[0] === "name" ? issue!.message : String(issue!.path[0]));
+    const field = String(issue!.path[0]);
+    // 이름·아이디는 고치는 방법을 적은 문장을 그대로 보인다.
+    throw invalid(field === "name" || field === "loginId" ? issue!.message : field);
   }
   return parsed.data;
 }
@@ -152,6 +159,18 @@ async function checkTeamName(tx: Tx, teamName: string, selfId: number | null) {
   if (taken) throw invalid("같은 이름의 팀이 있어요.");
 }
 
+/** lockAdmin 뒤라 그 사이에 같은 아이디가 생기지 않는다. */
+export async function checkLoginId(tx: Tx, loginId: string | null | undefined, selfId: number | null) {
+  if (!loginId) return;
+  const [taken] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(eq(users.loginId, loginId), selfId === null ? undefined : ne(users.id, selfId)),
+    );
+  if (taken) throw invalid("같은 아이디를 쓰는 사람이 있어요.");
+}
+
 async function checkLead(tx: Tx, userId: number | null | undefined) {
   if (userId === null || userId === undefined) return;
   if (!(await findActiveUser(tx, userId))) throw invalid("leadUserId");
@@ -162,6 +181,7 @@ const userView = (row: typeof users.$inferSelect) => ({
   name: row.name,
   teamId: row.teamId,
   active: row.active,
+  loginId: row.loginId,
   version: row.version,
 });
 const teamView = (row: typeof teams.$inferSelect) => ({
@@ -173,12 +193,27 @@ const teamView = (row: typeof teams.$inferSelect) => ({
 
 export type Applied = { target: string; before: unknown; after: unknown };
 
+const endSessions = (tx: Tx, userId: number) =>
+  tx.delete(sessions).where(eq(sessions.userId, userId));
+
+/** 새 비밀번호를 넣고 잠금을 풀고 세션을 끊는다. 그런 사람이 없으면 거짓. */
+export async function writePassword(tx: Tx, userId: number, passwordHash: string) {
+  const changed = await tx
+    .update(users)
+    .set({ passwordHash, failedLogins: 0, lockedUntil: null })
+    .where(eq(users.id, userId))
+    .returning({ id: users.id });
+  await endSessions(tx, userId);
+  return changed.length > 0;
+}
+
 async function applyUser(tx: Tx, change: AdminChange & { kind: "user" }): Promise<Applied> {
   if (change.op === "create") {
     await findTeam(tx, change.teamId);
+    await checkLoginId(tx, change.loginId, null);
     const [row] = await tx
       .insert(users)
-      .values({ name: change.name, teamId: change.teamId })
+      .values({ name: change.name, teamId: change.teamId, loginId: change.loginId })
       .returning();
     await setRoles(tx, row!.id, change.roleIds);
     const after = { ...userView(row!), roleIds: change.roleIds };
@@ -187,6 +222,7 @@ async function applyUser(tx: Tx, change: AdminChange & { kind: "user" }): Promis
   const row = await findUser(tx, change.id);
   sameVersion(row, change.version);
   if (change.teamId !== undefined) await findTeam(tx, change.teamId);
+  await checkLoginId(tx, change.loginId, row.id);
   const roleChange =
     change.roleIds === undefined
       ? null
@@ -198,10 +234,13 @@ async function applyUser(tx: Tx, change: AdminChange & { kind: "user" }): Promis
       name: change.name,
       teamId: change.teamId,
       active: change.active,
+      loginId: change.loginId,
       version: row.version + 1,
     })
     .where(eq(users.id, row.id))
     .returning();
+  // 로그인할 수 없게 된 사람은 같은 트랜잭션에서 끊는다.
+  if (!next!.active || next!.loginId === null) await endSessions(tx, row.id);
   return {
     target: `user:${row.id}`,
     before: { ...userView(row), ...(roleChange && { roleIds: roleChange.before }) },

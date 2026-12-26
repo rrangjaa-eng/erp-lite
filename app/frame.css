@@ -124,7 +124,8 @@
     box-shadow: var(--shadow-1);
   }
 
-  .brand {
+  .brand,
+  .top .btn {
     min-height: var(--control-h-touch);
   }
 

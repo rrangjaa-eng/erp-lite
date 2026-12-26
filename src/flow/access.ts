@@ -1,7 +1,7 @@
-import { and, asc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../../db/client";
-import { teams, users } from "../../db/schema";
-import type { Capability } from "./capabilities";
+import { roleCapabilities, teams, userRoles, users } from "../../db/schema";
+import { KEY_CAPS, type Capability } from "./capabilities";
 import { AppError } from "./errors";
 
 export type Actor = { id: number; caps: ReadonlySet<Capability> };
@@ -31,6 +31,22 @@ export async function capabilitiesByUser(tx: Db | Tx): Promise<Map<number, Set<C
     const caps = found.get(id) ?? new Set<Capability>();
     if (capability) caps.add(capability);
     found.set(id, caps);
+  }
+  return found;
+}
+
+/**
+ * 모든 사람이 가진 역할의 능력. 비활성이어도 센다: 되살리면 그대로 돌아오므로,
+ * 그 사람의 로그인 정보를 누가 바꿀 수 있는지는 이것으로 본다.
+ */
+export async function heldCapabilitiesByUser(tx: Db | Tx): Promise<Map<number, Set<Capability>>> {
+  const rows = await tx
+    .select({ userId: userRoles.userId, capability: roleCapabilities.capability })
+    .from(userRoles)
+    .innerJoin(roleCapabilities, eq(roleCapabilities.roleId, userRoles.roleId));
+  const found = new Map<number, Set<Capability>>();
+  for (const { userId, capability } of rows) {
+    found.set(userId, (found.get(userId) ?? new Set()).add(capability));
   }
   return found;
 }
@@ -68,14 +84,15 @@ export async function userIdsWhere(tx: Tx, where: SQL | undefined): Promise<numb
 
 /**
  * 역할과 사람을 둘 다 관리할 수 있는, 로그인할 수 있는 사람(설정 §3-3).
- * 실제 로그인 전인 지금 「로그인할 수 있는」은 활성과 같다.
+ * 「로그인할 수 있는」은 활성(능력 정의가 본다)이고 아이디와 비밀번호가 있는 것이다.
  */
 export function loginableKeyHolders(tx: Tx): Promise<number[]> {
   return userIdsWhere(
     tx,
     and(
-      holdsCap(sql`${users.id}`, "settings.roles"),
-      holdsCap(sql`${users.id}`, "settings.people"),
+      isNotNull(users.loginId),
+      isNotNull(users.passwordHash),
+      ...KEY_CAPS.map((cap) => holdsCap(sql`${users.id}`, cap)),
     ),
   );
 }

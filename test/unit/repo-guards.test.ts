@@ -31,3 +31,9 @@ it("업로드 본문 상한은 limits.ts 에서 계산한다", async () => {
 it("지출결의의 지금 제목을 바로 읽는 곳이 없다", () => {
   expect(files.filter((f) => /\bexpenses\.title\b/.test(readFileSync(f, "utf8")))).toEqual([]);
 });
+
+// 개발 서버는 기본으로 서버 행동의 인자를 터미널에 찍는다. 로그인·비밀번호 정하기의 값이 남으면 안 된다.
+it("서버 행동의 인자를 로그에 남기지 않는다", async () => {
+  const { default: config } = await import("../../next.config");
+  expect(config.logging && config.logging.serverFunctions).toBe(false);
+});

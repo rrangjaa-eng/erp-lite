@@ -12,7 +12,7 @@ import { payMany } from "./pay-many";
 import { payScreen } from "./pay-screen";
 import type { Actor } from "./permissions";
 import { revealAccount } from "./queries";
-import { currentActor, setDevUser } from "./session";
+import { currentActor, endSession, setDevUser, startSession } from "./session";
 import { createExpense, transition, type TransitionInput } from "./transition";
 
 export type { Result } from "./errors";
@@ -177,6 +177,18 @@ export const reattachEvidenceAction = step("attach", input.reattachInput, ({ fil
 export const downloadEvidenceAction = request(input.fileRefInput, (db, actor, _clock, data) =>
   readEvidence(db, actor, data.id),
 );
+
+/** 로그인·로그아웃은 로그인한 사람이 없어도 부른다. */
+export const loginAction = (raw: unknown) =>
+  result(async () => {
+    await startSession(getDb(), input.parseInput(input.loginInput, raw));
+    return null;
+  });
+export const logoutAction = () =>
+  result(async () => {
+    await endSession(getDb());
+    return null;
+  });
 
 export const devLoginAction = (raw: unknown) =>
   result(async () => {

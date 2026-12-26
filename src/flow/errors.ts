@@ -1,5 +1,6 @@
 export const ERROR_CODES = [
   "UNAUTHENTICATED",
+  "LOGIN_FAILED",
   "FORBIDDEN",
   "NOT_FOUND",
   "CONFLICT",

@@ -47,6 +47,12 @@ export async function previewPayment(raw: unknown) {
 export async function cancelPayment(raw: unknown) {
   return flow.cancelPaymentAction(raw);
 }
+export async function login(raw: unknown) {
+  return flow.loginAction(raw);
+}
+export async function logout() {
+  return flow.logoutAction();
+}
 export async function devLogin(raw: unknown) {
   return flow.devLoginAction(raw);
 }

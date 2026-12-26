@@ -27,3 +27,6 @@ export function daysAgo(clock: Clock, days: number): Clock {
   const at = new Date(clock.now().getTime() - days * 24 * 60 * 60 * 1000);
   return { now: () => at };
 }
+
+/** at 에서 ms 뒤의 시각. */
+export const addMs = (at: Date, ms: number) => new Date(at.getTime() + ms);

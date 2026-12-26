@@ -1,4 +1,5 @@
 /** 증명표 회사를 DB 에 넣는다. 이름은 시험 안에서만 쓴다. */
+import { makeLoginable } from "./admin";
 import { eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import {
@@ -53,6 +54,7 @@ export async function buildFrom(db: Db, company: Company): Promise<Ids> {
       company.people.map((p) => ({ name: p.name, teamId: team(p.team) })),
     )
     .returning();
+  await makeLoginable(db);
   const user = lookup(userRows);
   for (const t of company.teams) {
     if (t.lead === null) continue;

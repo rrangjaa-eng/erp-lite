@@ -1,9 +1,12 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   approvalSteps,
   evidenceFiles,
   expenses,
   payments,
+  sessions,
+  users,
 } from "../../db/schema";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb } from "../helpers/db";
@@ -154,6 +157,27 @@ describe("DB 가 지키는 것", () => {
       );
     },
   );
+
+  it("로그인 아이디는 겹치지 않고 소문자만, 틀린 횟수는 음수가 아니다", async () => {
+    const set = (userId: number, values: Partial<typeof users.$inferInsert>) =>
+      t.db.update(users).set(values).where(eq(users.id, userId));
+    await set(u.member.id, { loginId: "kim.a" });
+    await violates(set(u.lead.id, { loginId: "kim.a" }), "users_login_id_unique");
+    await violates(set(u.lead.id, { loginId: "Lee" }), "users_login_id_lower");
+    await violates(set(u.lead.id, { failedLogins: -1 }), "users_failed_logins_range");
+  });
+
+  it("세션은 있는 사람 것만", async () => {
+    await violates(
+      t.db.insert(sessions).values({
+        tokenHash: "h",
+        userId: 9999,
+        createdAt: clock.now(),
+        expiresAt: clock.now(),
+      }),
+      "sessions_user_id_users_id_fk",
+    );
+  });
 
   it("없는 사람은 가리킬 수 없다(FK)", async () => {
     await violates(

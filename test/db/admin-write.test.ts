@@ -10,13 +10,20 @@ import {
   users,
 } from "../../db/schema";
 import { loadActor } from "../../src/flow/access";
-import { adminWrite, previewAdminChange, revertAdminEvent } from "../../src/flow/admin";
+import {
+  adminWrite,
+  previewAdminChange,
+  revertAdminEvent,
+  setPassword,
+} from "../../src/flow/admin";
 import type { AdminChange } from "../../src/flow/admin-apply";
+import { actorFromToken, login } from "../../src/flow/login";
 import { deactivate, dropCapability, setSelfHandling } from "../helpers/admin";
 import { buildCompany, type Ids } from "../helpers/build-company";
 import type { CompanyKey } from "../helpers/companies";
 import { fixedClock } from "../helpers/clock";
 import { openTestDb } from "../helpers/db";
+import { addMs } from "../../src/time";
 
 const clock = fixedClock("2026-12-24T03:00:00Z");
 
@@ -453,5 +460,167 @@ describe("화면용 미리보기", () => {
     await build("c4");
     const alone = await preview("Z", selfSwitch(0));
     expect(alone).toMatchObject({ selfGrowth: true, needsApproval: false });
+  });
+});
+
+describe("로그인 아이디와 비밀번호", () => {
+  beforeEach(() => build("c1"));
+  const PASSWORD = "정해 준 비밀번호 9";
+  const rename = async (name: string, loginId: string): Promise<AdminChange> => ({
+    kind: "user",
+    op: "update",
+    id: ids.user(name),
+    version: (await userRow(name)).version,
+    loginId,
+  });
+  const set = async (by: string, name: string, password = PASSWORD) =>
+    setPassword(t.db, await actor(by), { userId: ids.user(name), password }, clock);
+  const enter = (loginId: string, password = PASSWORD) =>
+    login(t.db, { loginId, password }, clock);
+
+  it("아이디는 소문자로 저장하고, 겹치면 안내, 틀린 모양은 이유를 알린다", async () => {
+    await write("A", await rename("B", " Kim.A "));
+    expect((await userRow("B")).loginId).toBe("kim.a");
+    await expect(write("A", await rename("A", "KIM.A"))).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      field: "같은 아이디를 쓰는 사람이 있어요.",
+    });
+    await expect(write("A", await rename("B", "a b"))).rejects.toMatchObject({
+      field: "아이디는 영문·숫자·._- 3~32자예요.",
+    });
+    // 자기 아이디를 그대로 두는 저장은 겹침이 아니다.
+    await expect(write("A", await rename("B", "kim.a"))).resolves.toMatchObject({
+      status: "saved",
+    });
+  });
+
+  it("비밀번호를 정하면 그 사람으로 로그인되고, 잠금이 풀리고, 옛 세션이 끊긴다", async () => {
+    await write("A", await rename("B", "bee"));
+    await set("A", "B", "처음 비밀번호 1");
+    const old = await enter("bee", "처음 비밀번호 1");
+    await t.db
+      .update(users)
+      .set({ failedLogins: 5, lockedUntil: addMs(clock.now(), 60_000) })
+      .where(eq(users.id, ids.user("B")));
+    await set("A", "B");
+    await expect(actorFromToken(t.db, old.token, clock)).rejects.toMatchObject({
+      code: "UNAUTHENTICATED",
+    });
+    await expect(enter("bee")).resolves.toHaveProperty("token");
+  });
+
+  it("기록에는 누가 누구의 것을 정했는지만 남고 값·해시는 어디에도 없다", async () => {
+    await set("A", "B");
+    const events = await t.db.select().from(adminEvents);
+    expect(events).toMatchObject([
+      {
+        kind: "password",
+        actorId: ids.user("A"),
+        target: `user:${ids.user("B")}`,
+        before: null,
+        after: null,
+        impact: null,
+      },
+    ]);
+    await write("A", await rename("B", "bee"));
+    const all = JSON.stringify(await t.db.select().from(adminEvents));
+    expect(all).not.toContain(PASSWORD);
+    expect(all).not.toContain("scrypt");
+  });
+
+  it("사람 관리 권한이 없으면 FORBIDDEN, 짧으면 이유, 없는 사람이면 거부", async () => {
+    await expect(set("B", "A")).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(set("A", "B", "짧아요")).rejects.toMatchObject({
+      field: "비밀번호는 8자부터예요.",
+    });
+    await expect(
+      setPassword(t.db, await actor("A"), { userId: 999, password: PASSWORD }, clock),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    expect(await t.db.select().from(adminEvents)).toEqual([]);
+  });
+
+  it("아이디 바꾼 것을 되돌리면 전 아이디로 돌아간다", async () => {
+    const before = (await userRow("B")).loginId;
+    const saved = await write("A", await rename("B", "bee"));
+    if (saved.status !== "saved") throw new Error(saved.status);
+    await revertAdminEvent(t.db, await actor("A"), saved.eventId, clock);
+    expect((await userRow("B")).loginId).toBe(before);
+  });
+});
+
+describe("남의 아이디·비밀번호를 정할 수 있는 범위", () => {
+  beforeEach(async () => {
+    await build("c1");
+    // B 는 사람 관리만 하는 인사 담당.
+    const [hr] = await t.db.insert(roles).values({ name: "인사" }).returning();
+    await t.sql`insert into role_capabilities
+      values (${hr!.id}, 'settings.people'), (${hr!.id}, 'expense.create')`;
+    await t.db.insert(userRoles).values({ userId: ids.user("B"), roleId: hr!.id });
+  });
+  const set = async (by: string, name: string) =>
+    setPassword(
+      t.db,
+      await actor(by),
+      { userId: ids.user(name), password: "정해 준 비밀번호 9" },
+      clock,
+    );
+  const rename = async (name: string, loginId: string | null): Promise<AdminChange> => ({
+    kind: "user",
+    op: "update",
+    id: ids.user(name),
+    version: (await userRow(name)).version,
+    loginId,
+  });
+  const forbidden = { code: "FORBIDDEN" };
+  /** 비밀번호·아이디(저장·미리보기·지우기)가 모두 막히고 아무것도 안 바뀐다. */
+  const refused = async (by: string, name: string) => {
+    const before = await userRow(name);
+    await expect(set(by, name)).rejects.toMatchObject(forbidden);
+    for (const loginId of ["taken-over", null]) {
+      await expect(write(by, await rename(name, loginId))).rejects.toMatchObject(forbidden);
+      await expect(preview(by, await rename(name, loginId))).rejects.toMatchObject(forbidden);
+    }
+    expect(await userRow(name)).toEqual(before);
+  };
+
+  it("사람 관리만 하는 사람은 전체 관리자의 것을 못 정한다", () => refused("B", "A"));
+
+  it("나에게 없는 능력을 가진 사람의 것도 못 정한다", () => refused("B", "E"));
+
+  it("비활성으로 바꿔 둔 관리자도 마찬가지다(되살려 들어갈 수 있다)", async () => {
+    await deactivate(t.db, ids.user("A"));
+    await refused("B", "A");
+  });
+
+  it("열쇠 관리자의 것은 다른 열쇠 관리자도 못 정한다", async () => {
+    await addRole("관리자", "C");
+    await refused("A", "C");
+  });
+
+  it("내 것은 정할 수 있다", async () => {
+    await expect(set("A", "A")).resolves.toBeUndefined();
+    await expect(write("A", await rename("A", "boss"))).resolves.toMatchObject({ status: "saved" });
+    await expect(set("B", "B")).resolves.toBeUndefined();
+  });
+
+  it("내 능력 안의 사람 것은 정할 수 있다", async () => {
+    await expect(set("B", "C")).resolves.toBeUndefined();
+    await expect(write("B", await rename("C", "cee"))).resolves.toMatchObject({ status: "saved" });
+  });
+
+  it("아이디를 안 바꾸는 저장과 되돌리기는 막지 않는다", async () => {
+    const { version } = await userRow("A");
+    const saved = await write("B", {
+      kind: "user",
+      op: "update",
+      id: ids.user("A"),
+      version,
+      name: "새 이름",
+      loginId: (await userRow("A")).loginId,
+    });
+    if (saved.status !== "saved") throw new Error(saved.status);
+    await expect(
+      revertAdminEvent(t.db, await actor("B"), saved.eventId, clock),
+    ).resolves.toMatchObject({ status: "saved" });
   });
 });

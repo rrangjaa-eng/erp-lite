@@ -1,9 +1,10 @@
 "use client";
 
+import { useState, useTransition, type KeyboardEvent } from "react";
 import type { PeopleScreen, Person } from "../../../src/flow/admin-queries";
-import { previewPerson, savePerson } from "../actions";
+import { previewPerson, savePerson, setPassword } from "../actions";
 import { SavePanel, saveHint, useDraft, useSave, type FormProps } from "../edit-panel";
-import { nameMap } from "../text";
+import { errorText, nameMap } from "../text";
 import { previewLines } from "./view";
 
 type Props = FormProps & {
@@ -16,11 +17,15 @@ export function PersonForm({ screen, person, onSaved, onStale, onClose }: Props)
   const { can, teams, roles, people, defaultRoleIds } = screen;
   const start = {
     name: person?.name ?? "",
+    loginId: person?.loginId ?? "",
     teamId: person?.teamId ?? teams[0]!.id,
     active: person?.active ?? true,
     roleIds: person?.roleIds ?? defaultRoleIds,
   };
   const { draft, setDraft, dirty, named, ready } = useDraft(start);
+
+  // 남의 로그인 정보를 바꿀 수 없는 사람이면 잠근다(서버가 같은 규칙으로 거절한다).
+  const login = person ? person.canSetPassword : can.people;
 
   const form = useSave({
     input: { userId: person?.id, version: person?.version, ...draft },
@@ -60,6 +65,19 @@ export function PersonForm({ screen, person, onSaved, onStale, onClose }: Props)
               disabled={!can.people}
               autoComplete="off"
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            />
+          </label>
+          <label className="field">
+            <span>아이디</span>
+            <input
+              className="control"
+              value={draft.loginId}
+              maxLength={32}
+              disabled={!login}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(e) => setDraft({ ...draft, loginId: e.target.value })}
             />
           </label>
           <label className="field">
@@ -104,6 +122,52 @@ export function PersonForm({ screen, person, onSaved, onStale, onClose }: Props)
           ))}
         </fieldset>
 
+        {person?.canSetPassword && <PasswordBox userId={person.id} />}
     </SavePanel>
+  );
+}
+
+/** 비밀번호는 「저장」과 따로 정한다. 바꾼 기록·되돌리기에 값이 남지 않는다. */
+function PasswordBox({ userId }: { userId: number }) {
+  const [password, setTyped] = useState("");
+  const [note, setNote] = useState<{ text: string; tone?: "error" }>();
+  const [saving, startSaving] = useTransition();
+
+  const submit = () =>
+    startSaving(async () => {
+      const done = await setPassword({ userId, password });
+      if (!done.ok) return setNote({ text: errorText(done.code, done.field), tone: "error" });
+      setTyped("");
+      setNote({ text: "비밀번호를 정했어요" });
+    });
+
+  // 바깥 저장 칸의 form 안이라 Enter 를 여기서 끝낸다.
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (password) submit();
+  };
+
+  return (
+    <div className="password">
+      <label className="field">
+        <span>새 비밀번호</span>
+        <input
+          className="control"
+          type="password"
+          value={password}
+          autoComplete="new-password"
+          onKeyDown={onKeyDown}
+          onChange={(e) => setTyped(e.target.value)}
+        />
+      </label>
+      <button type="button" className="btn" disabled={!password || saving} onClick={submit}>
+        비밀번호 정하기
+      </button>
+      <div className="effects" aria-live="polite">
+        {note && <p className={note.tone}>{note.text}</p>}
+      </div>
+    </div>
   );
 }

@@ -40,3 +40,22 @@ export const SETTINGS_CAPS = [
 export function canViewAdmin(caps: ReadonlySet<Capability>): boolean {
   return SETTINGS_CAPS.some((cap) => caps.has(cap));
 }
+
+/** 역할과 사람을 둘 다 관리하는 사람이 「열쇠」를 가진 사람이다(설정 §3-3). */
+export const KEY_CAPS = ["settings.roles", "settings.people"] as const satisfies readonly Capability[];
+
+/**
+ * 그 사람의 아이디·비밀번호를 정해도 되는가(정할 수 있으면 그 사람으로 들어갈 수 있다).
+ * 내 것은 되고, 남의 것은 열쇠를 가진 사람이 아니고 그 능력이 모두 내게도 있을 때만.
+ * 열쇠를 가진 사람의 것은 본인과 admin:recover 만 정한다. 서버와 화면이 같이 쓴다.
+ */
+export function canSetPasswordOf(
+  actor: ReadonlySet<Capability>,
+  target: ReadonlySet<Capability>,
+  isSelf: boolean,
+): boolean {
+  if (!actor.has("settings.people")) return false;
+  if (isSelf) return true;
+  if (KEY_CAPS.every((cap) => target.has(cap))) return false;
+  return [...target].every((cap) => actor.has(cap));
+}

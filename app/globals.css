@@ -83,3 +83,16 @@ select {
   filter: none;
   cursor: not-allowed;
 }
+
+/* 화면 제목과 오류 한 줄. */
+.page-head h1,
+.login h1 {
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-heavy);
+}
+
+.error {
+  color: var(--danger);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
+}

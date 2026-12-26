@@ -1,0 +1,31 @@
+/* 로그인: 가운데 좁은 칸 하나. */
+.login {
+  display: grid;
+  gap: var(--sp-3);
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  padding: var(--sp-6) var(--sp-4);
+}
+
+.login label {
+  display: grid;
+  gap: var(--sp-1);
+  font-weight: var(--fw-bold);
+}
+
+.login input,
+.login .btn {
+  width: 100%;
+  min-height: var(--control-h-touch);
+  font-size: var(--fs-lg);
+}
+
+.login input {
+  padding: 0 var(--sp-3);
+}
+
+/* 문구가 나타나도 버튼이 밀리지 않게 자리를 잡아 둔다. */
+.login .error {
+  min-height: 1.5em;
+}

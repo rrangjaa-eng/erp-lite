@@ -263,6 +263,14 @@
   font-weight: var(--fw-bold);
 }
 
+/* 좁은 PC 폭(768)에서도 이름·아이디·팀이 한 줄이라 저장 버튼이 화면 안에 남는다. */
+@media (min-width: 641px) {
+  .fields .field {
+    flex: 1 1 150px;
+    max-width: 260px;
+  }
+}
+
 .field input,
 .field select {
   width: 100%;
@@ -284,6 +292,14 @@
   width: 18px;
   height: 18px;
   accent-color: var(--accent);
+}
+
+.password {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
 }
 
 .roles {
@@ -557,7 +573,8 @@
   .field select,
   .chip,
   .check,
-  .close {
+  .close,
+  .password .btn {
     min-height: var(--control-h-touch);
   }
 

@@ -71,6 +71,8 @@ export const ADMIN_EVENT_KINDS = [
   "recover",
   "request",
   "request_decision",
+  /** 비밀번호를 정함. 값은 어디에도 남기지 않는다. */
+  "password",
 ] as const;
 export const REQUEST_STATUSES = [
   "pending",
@@ -161,16 +163,43 @@ export const teams = pgTable("teams", {
   version: version(),
 });
 
-export const users = pgTable("users", {
-  id: id(),
-  name: text().notNull(),
-  teamId: integer("team_id")
-    .notNull()
-    .references(() => teams.id),
-  /** 사람은 지우지 않고 비활성으로만 돌린다. */
-  active: boolean().notNull().default(true),
-  version: version(),
-});
+export const users = pgTable(
+  "users",
+  {
+    id: id(),
+    name: text().notNull(),
+    teamId: integer("team_id")
+      .notNull()
+      .references(() => teams.id),
+    /** 사람은 지우지 않고 비활성으로만 돌린다. */
+    active: boolean().notNull().default(true),
+    version: version(),
+    /** 비었거나 비밀번호가 없으면 로그인하지 못한다. */
+    loginId: text("login_id").unique(),
+    passwordHash: text("password_hash"),
+    /** 잇따라 틀린 횟수와 잠긴 끝 시각. 로그가 아니라 이 칸이 정본이다. */
+    failedLogins: integer("failed_logins").notNull().default(0),
+    lockedUntil: at("locked_until"),
+  },
+  (t) => [
+    check("users_login_id_lower", sql`${t.loginId} = lower(${t.loginId})`),
+    check("users_failed_logins_range", sql`${t.failedLogins} >= 0`),
+  ],
+);
+
+/** 로그인한 세션. 쿠키 값은 두지 않고 그 SHA-256 만 둔다. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: at("created_at").notNull(),
+    expiresAt: at("expires_at").notNull(),
+  },
+  (t) => [index("sessions_user_id_idx").on(t.userId)],
+);
 
 export const roles = pgTable("roles", {
   id: id(),

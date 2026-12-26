@@ -111,6 +111,8 @@ export const attachInput = z.preprocess(
       .refine((f) => f.size >= 1 && f.size <= EVIDENCE_MAX_BYTES && fileName(f.name)),
   }),
 );
+/** 모양이 틀려도 login 이 같은 답을 주도록 글자인지만 본다. */
+export const loginInput = z.object({ loginId: z.string(), password: z.string() });
 export const devLoginInput = z.object({ userId: id });
 
 export function parseInput<S extends z.ZodType>(schema: S, raw: unknown): z.output<S> {
@@ -148,7 +150,11 @@ export const personInput = z.object({
   teamId: rowId,
   active: z.boolean(),
   roleIds: z.array(rowId).max(100),
+  /** 빈 글자는 아이디를 지움, 없으면 그대로. 모양 검사는 admin-apply 가 한다. */
+  loginId: z.string().max(200).optional(),
 });
+/** 길이 규칙과 문구는 setPassword 가 본다. */
+export const passwordSetInput = z.object({ userId: rowId, password: z.string() });
 export const undoInput = z.object({ eventId: rowId });
 /** 「팀」 칸 전체. teamId 가 없으면 새 팀이다. */
 export const teamInput = z.object({

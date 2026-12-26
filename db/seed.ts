@@ -1,4 +1,5 @@
 /** 개발용 데모 데이터: 처음 설치 틀 위에 사람 몇과 지출 몇 건. 빈 DB 에만 들어간다. */
+import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { loadActor } from "../src/flow/access";
@@ -23,7 +24,14 @@ import {
 
 async function people(db: Db) {
   return db.transaction(async (tx) => {
-    const company = { companyName: "예시 회사", teamName: "경영", adminName: "대표" };
+    const company = {
+      companyName: "예시 회사",
+      teamName: "경영",
+      adminName: "대표",
+      adminLogin: "admin",
+      // 저장소에 적힌 비밀번호를 두지 않는다. 개발에서는 개발 로그인으로 들어가 정한다.
+      adminPassword: randomBytes(24).toString("base64url"),
+    };
     const { adminId, teamId, roleId } = await installUnchecked(tx, company, systemClock);
     const [design] = await tx
       .insert(teams)
