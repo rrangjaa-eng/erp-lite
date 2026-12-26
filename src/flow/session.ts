@@ -1,9 +1,9 @@
 /** 로그인 판정은 여기 한 곳: 세션 쿠키가 먼저이고, 없을 때만 개발용 로그인. */
 import { cookies } from "next/headers";
-import type { Db } from "../../db/client";
+import { getDb, type Db } from "../../db/client";
 import { systemClock } from "../time";
 import { loadActor } from "./access";
-import { AppError } from "./errors";
+import { AppError, result } from "./errors";
 import { actorFromToken, login, logout } from "./login";
 import type { Actor } from "./permissions";
 
@@ -21,8 +21,8 @@ function requireDevLogin() {
   }
 }
 
-/** 요청이 들고 온 쿠키의 사람. 서버 행동과 proxy.ts 가 같이 쓴다. */
-export async function actorFromCookies(db: Db, jar: CookieReader): Promise<Actor> {
+/** 요청이 들고 온 쿠키의 사람. */
+async function actorFromCookies(db: Db, jar: CookieReader): Promise<Actor> {
   const token = jar.get(SESSION_COOKIE)?.value;
   if (token !== undefined) return actorFromToken(db, token, systemClock);
   requireDevLogin();
@@ -33,6 +33,11 @@ export async function actorFromCookies(db: Db, jar: CookieReader): Promise<Actor
 
 export async function currentActor(db: Db): Promise<Actor> {
   return actorFromCookies(db, await cookies());
+}
+
+/** 화면을 열어도 되는 요청인가. proxy.ts 가 부른다. */
+export async function signedIn(jar: CookieReader) {
+  return (await result(() => actorFromCookies(getDb(), jar))).ok;
 }
 
 export async function startSession(db: Db, input: { loginId: string; password: string }) {

@@ -1,5 +1,6 @@
 /** 「내 지출결의」와 「새로 쓰기」. 저장하는 시험은 파일 끝에 둔다(시험끼리 같은 DB). */
 import { expect, test, type Page } from "@playwright/test";
+import { EVIDENCE_MAX_BYTES } from "../src/limits";
 import { atWidth, expectClean, openScreen, WIDTHS } from "./measure";
 
 /** 데모 직원 「서민재」(db/seed.ts demo). 메뉴는 지출결의 하나. */
@@ -79,11 +80,11 @@ for (const width of WIDTHS) {
   });
 }
 
-test("임시 저장 → 이어 쓰기 → 제출. 1MB 가 넘는 증빙도 올라간다", async ({ page, baseURL }) => {
+test("임시 저장 → 이어 쓰기 → 제출. 상한(10MB) 크기의 증빙도 올라간다", async ({ page, baseURL }) => {
   await atWidth(page, 1280);
   await openScreen(page, baseURL!, "/expenses/new", "새 지출결의", STAFF);
   await fill(page);
-  const photo = Buffer.alloc(2 * 1024 * 1024);
+  const photo = Buffer.alloc(EVIDENCE_MAX_BYTES);
   photo.set([0xff, 0xd8, 0xff, 0xe0]);
   await page
     .getByLabel("증빙 올리기")
