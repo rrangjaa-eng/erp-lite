@@ -10,7 +10,7 @@ import { createExpense, transition, type TransitionInput } from "../src/flow/tra
 import type { Action } from "../src/flow/machine";
 import { won } from "../src/money/types";
 import { daysAgo, systemClock, todayKst, type Clock } from "../src/time";
-import { connect, type Db, type Tx } from "./client";
+import { connect, databaseUrl, type Db, type Tx } from "./client";
 import {
   expenseCategories,
   roles,
@@ -262,9 +262,7 @@ export async function demo(db: Db) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL 이 없습니다");
-  const { db, sql } = connect(url);
+  const { db, sql } = connect(databaseUrl());
   await seed(db);
   await demo(db);
   await sql.end();

@@ -11,7 +11,7 @@ import { text } from "node:stream/consumers";
 import { parseArgs } from "node:util";
 import { install, recover } from "../src/flow/admin-setup";
 import { systemClock } from "../src/time";
-import { connect } from "./client";
+import { connect, databaseUrl } from "./client";
 
 /** 터미널이면 글자를 보이지 않게 하나씩 받고, 아니면 표준 입력의 줄을 차례로 읽는다. */
 async function readHidden(...labels: string[]): Promise<string[]> {
@@ -42,8 +42,7 @@ const { positionals, values } = parseArgs({
   },
 });
 const [command, target] = positionals;
-const url = process.env.DATABASE_URL;
-if (!url) throw new Error("DATABASE_URL 이 없습니다");
+const url = databaseUrl();
 if (command !== "install" && command !== "recover") throw new Error("install 또는 recover");
 
 const { db, sql } = connect(url);

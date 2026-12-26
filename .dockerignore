@@ -1,0 +1,19 @@
+.git
+.github
+**/node_modules
+.next
+.data
+.env
+.env.*
+coverage
+test-results
+playwright-report
+playwright.config.ts
+# app/globals.css 가 docs/design/tokens.css 를 읽는다.
+docs/*
+!docs/design
+e2e
+test
+scripts
+*.tsbuildinfo
+next-env.d.ts

@@ -46,7 +46,7 @@
 
 ## 5. 배포
 - 이미지: Dockerfile(Node 22, `pnpm build` 결과 + 운영 의존성). [내 판단] 마이그레이션은 `drizzle-orm` 의 migrator 를 쓰는 `db/migrate.ts`(새 의존성 없음)를 Cloud Run 작업으로 같은 이미지에서 돌린다.
-- 서비스 `erp-lite`(asia-northeast3): 최소 인스턴스 0, 최대 2, Cloud SQL 연결, 비밀 값은 Secret Manager(`DATABASE_URL`, `INSTALL_SECRET`). 주소는 누구나 열 수 있지만 화면은 로그인 뒤에만.
+- 서비스 `erp-lite`(asia-northeast3): 최소 인스턴스 0, 최대 2, Cloud SQL 연결, 비밀 값은 Secret Manager(`DATABASE_URL`, `INSTALL_SECRET` 은 첫 관리자 작업에만 — 웹 앱은 읽지 않음). 주소는 누구나 열 수 있지만 화면은 로그인 뒤에만.
 - 증빙: 버킷 `erp-lite-evidence-<프로젝트>` 를 Cloud Run 볼륨으로 `/mnt/evidence` 에 붙이고 `EVIDENCE_STORE=local`, `EVIDENCE_DIR=/mnt/evidence`. 지금 코드 그대로. [확인 필요] 새 파일 만들기(`wx`)가 버킷 볼륨에서 되는지 — 안 되면 버킷 저장 구현을 `evidence-store.ts` 에 하나 더한다.
 - `/api/health`: 200, DB 한 줄 조회.
 - 워크플로 `.github/workflows/deploy.yml`: main 에서 CI 가 초록일 때와 손으로 돌릴 때. Workload Identity(키 파일 없음) → 이미지 올림 → 마이그레이션 작업 → 서비스 배포 → health 확인.

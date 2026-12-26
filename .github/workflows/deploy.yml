@@ -1,0 +1,73 @@
+# main 의 CI 가 초록이면, 또는 손으로 돌리면 Cloud Run 에 배포한다. 준비는 scripts/gcp-setup.sh.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # CI 는 PR 에서도 돈다. 남의 저장소의 main 가지 PR 이 여기로 오지 않게 push 만 받는다.
+    # 변수를 넣기 전(GCP 준비 전)에는 건너뛴다.
+    if: >-
+      vars.GCP_PROJECT_ID != '' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/erp-lite/app:${{ github.event.workflow_run.head_sha || github.sha }}
+      RUN_SA: erp-lite-run@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: projects/${{ vars.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/erp-lite-github/providers/github
+          service_account: erp-lite-deploy@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Build and push image
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+      - name: Migrate database
+        run: |
+          gcloud run jobs deploy erp-lite-migrate --project "$PROJECT" --region "$REGION" \
+            --image "$IMAGE" --service-account "$RUN_SA" \
+            --set-cloudsql-instances "$PROJECT:$REGION:erp-lite-db" \
+            --set-secrets DATABASE_URL=erp-lite-database-url:latest \
+            --command pnpm --args db:migrate:prod --max-retries 0 --execute-now --wait
+      - name: Deploy service
+        # 누구나 열기(allUsers)는 gcp-setup.sh 가 한 번 해 둔다.
+        # 볼륨 uid·gid 1000 = 이미지의 node 사용자(증빙을 써야 한다).
+        run: |
+          gcloud run deploy erp-lite --project "$PROJECT" --region "$REGION" \
+            --image "$IMAGE" --service-account "$RUN_SA" \
+            --execution-environment gen2 --min-instances 0 --max-instances 2 --memory 512Mi \
+            --set-cloudsql-instances "$PROJECT:$REGION:erp-lite-db" \
+            --set-secrets DATABASE_URL=erp-lite-database-url:latest \
+            --set-env-vars EVIDENCE_STORE=local,EVIDENCE_DIR=/mnt/evidence \
+            --clear-volume-mounts --clear-volumes \
+            --add-volume "name=evidence,type=cloud-storage,bucket=erp-lite-evidence-$PROJECT,mount-options=uid=1000;gid=1000" \
+            --add-volume-mount volume=evidence,mount-path=/mnt/evidence
+      - name: Check health
+        run: |
+          url="$(gcloud run services describe erp-lite --project "$PROJECT" --region "$REGION" --format='value(status.url)')"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 5 "$url/api/health"
