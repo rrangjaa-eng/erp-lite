@@ -1,4 +1,4 @@
-import { and, asc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../../db/client";
 import { teams, users } from "../../db/schema";
 import type { Capability } from "./capabilities";
@@ -68,12 +68,14 @@ export async function userIdsWhere(tx: Tx, where: SQL | undefined): Promise<numb
 
 /**
  * 역할과 사람을 둘 다 관리할 수 있는, 로그인할 수 있는 사람(설정 §3-3).
- * 실제 로그인 전인 지금 「로그인할 수 있는」은 활성과 같다.
+ * 「로그인할 수 있는」은 활성(능력 정의가 본다)이고 아이디와 비밀번호가 있는 것이다.
  */
 export function loginableKeyHolders(tx: Tx): Promise<number[]> {
   return userIdsWhere(
     tx,
     and(
+      isNotNull(users.loginId),
+      isNotNull(users.passwordHash),
       holdsCap(sql`${users.id}`, "settings.roles"),
       holdsCap(sql`${users.id}`, "settings.people"),
     ),

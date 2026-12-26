@@ -8,6 +8,7 @@ import {
   roleCapabilities,
   roles,
   routeTeams,
+  sessions,
   settings,
   teams,
   userRoles,
@@ -16,6 +17,7 @@ import {
 import { findActiveUser } from "./access";
 import type { Capability } from "./capabilities";
 import { AppError } from "./errors";
+import { loginIdInput } from "./password";
 import { inSavepoint } from "./savepoint";
 
 /** 그 능력이 아무에게도 없다고 치고 run 을 돌린다. 남는 것은 없다. */
@@ -51,6 +53,8 @@ const SCHEMAS = {
     name: nameInput.optional(),
     teamId: id.optional(),
     active: z.boolean().optional(),
+    /** null 은 아이디를 지움(로그인 못 함). */
+    loginId: loginIdInput.nullable().optional(),
     /** 프로필과 역할을 한 번에 저장·기록·되돌리기 위한 칸. 있으면 settings.roles 도 필요하다. */
     roleIds: roleIds.optional(),
   }),
@@ -173,6 +177,9 @@ const teamView = (row: typeof teams.$inferSelect) => ({
 
 export type Applied = { target: string; before: unknown; after: unknown };
 
+export const endSessions = (tx: Tx, userId: number) =>
+  tx.delete(sessions).where(eq(sessions.userId, userId));
+
 async function applyUser(tx: Tx, change: AdminChange & { kind: "user" }): Promise<Applied> {
   if (change.op === "create") {
     await findTeam(tx, change.teamId);
@@ -198,10 +205,13 @@ async function applyUser(tx: Tx, change: AdminChange & { kind: "user" }): Promis
       name: change.name,
       teamId: change.teamId,
       active: change.active,
+      loginId: change.loginId,
       version: row.version + 1,
     })
     .where(eq(users.id, row.id))
     .returning();
+  // 로그인할 수 없게 된 사람은 같은 트랜잭션에서 끊는다.
+  if (!next!.active || next!.loginId === null) await endSessions(tx, row.id);
   return {
     target: `user:${row.id}`,
     before: { ...userView(row), ...(roleChange && { roleIds: roleChange.before }) },

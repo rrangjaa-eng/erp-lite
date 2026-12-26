@@ -18,10 +18,11 @@ beforeEach(async () => {
 });
 
 let made = 0;
-const person = async (active = true) => {
+const person = async (active = true, login: { loginId?: string; passwordHash?: string } = {}) => {
+  made += 1;
   const [row] = await t.db
     .insert(users)
-    .values({ name: "사람", teamId, active })
+    .values({ name: "사람", teamId, active, loginId: `u${made}`, passwordHash: "-", ...login })
     .returning();
   return row!.id;
 };
@@ -84,6 +85,16 @@ describe("loginableKeyHolders", () => {
     await give(first, "settings.roles");
     await give(first, "settings.people");
     expect(await keyHolders()).toEqual([first, second]);
+  });
+});
+
+describe("로그인할 수 있는 열쇠 관리자", () => {
+  it("아이디나 비밀번호가 없는 사람은 세지 않는다", async () => {
+    const noId = await person(true, { loginId: undefined });
+    const noPassword = await person(true, { passwordHash: undefined });
+    const both = await person();
+    for (const id of [noId, noPassword, both]) await give(id, "settings.roles", "settings.people");
+    expect(await keyHolders()).toEqual([both]);
   });
 });
 

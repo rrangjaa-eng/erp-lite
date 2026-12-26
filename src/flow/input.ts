@@ -111,6 +111,8 @@ export const attachInput = z.preprocess(
       .refine((f) => f.size >= 1 && f.size <= EVIDENCE_MAX_BYTES && fileName(f.name)),
   }),
 );
+/** 모양이 틀려도 login 이 같은 답을 주도록 글자인지만 본다. */
+export const loginInput = z.object({ loginId: z.string(), password: z.string() });
 export const devLoginInput = z.object({ userId: id });
 
 export function parseInput<S extends z.ZodType>(schema: S, raw: unknown): z.output<S> {
