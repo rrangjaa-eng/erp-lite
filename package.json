@@ -16,6 +16,7 @@
     "e2e": "playwright test --trace off",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:migrate:prod": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/migrate.ts",
     "db:seed": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/seed.ts",
     "admin:install": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/admin-cli.ts install",
     "admin:recover": "node --experimental-transform-types --import ./db/ts-resolve.mjs db/admin-cli.ts recover",

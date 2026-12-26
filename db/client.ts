@@ -17,14 +17,16 @@ export function connect(url: string) {
 export const snapshot = <T>(db: Db, fn: (tx: Tx) => Promise<T>) =>
   db.transaction(fn, { isolationLevel: "repeatable read" });
 
+export function databaseUrl() {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL 이 없습니다");
+  return url;
+}
+
 let shared: Db | undefined;
 
 /** 처음 쓸 때 연결한다. 빌드에는 DB 가 없어도 된다. */
 export function getDb(): Db {
-  if (!shared) {
-    const url = process.env.DATABASE_URL;
-    if (!url) throw new Error("DATABASE_URL 이 없습니다");
-    shared = connect(url).db;
-  }
+  shared ??= connect(databaseUrl()).db;
   return shared;
 }
